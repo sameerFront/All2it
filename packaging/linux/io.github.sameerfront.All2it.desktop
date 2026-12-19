@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=All2it
+GenericName=File Search
+Comment=Find files by name or content as you type
+Exec=all2it
+Icon=io.github.sameerfront.All2it
+Categories=Utility;FileTools;Qt;
+Keywords=search;find;files;locate;
+StartupWMClass=All2it
+Actions=quick;
+
+[Desktop Action quick]
+Name=Quick Search
+Exec=all2it --quick

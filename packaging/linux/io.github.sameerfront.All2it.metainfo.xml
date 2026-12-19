@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sameerfront.All2it</id>
+  <name>All2it</name>
+  <summary>Find files as fast as you can type</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.sameerfront"><name>All2it contributors</name></developer>
+  <description>
+    <p>All2it keeps an index of your files, so results appear while you type. It can also search inside documents, rename many files at once and show what takes up space. Everything stays on your computer.</p>
+  </description>
+  <launchable type="desktop-id">io.github.sameerfront.All2it.desktop</launchable>
+  <url type="homepage">https://github.com/sameerFront/All2it</url>
+  <url type="bugtracker">https://github.com/sameerFront/All2it/issues</url>
+  <screenshots><screenshot type="default"><image>https://raw.githubusercontent.com/sameerFront/All2it/main/docs/images/results_light.png</image></screenshot></screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0~beta.2" date="2026-12-19" type="development"/>
+  </releases>
+</component>

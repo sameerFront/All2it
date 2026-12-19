@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>io.github.sameerfront.all2it</string>
+  <key>CFBundleName</key><string>All2it</string>
+  <key>CFBundleDisplayName</key><string>All2it</string>
+  <key>CFBundleExecutable</key><string>All2it</string>
+  <key>CFBundleIconFile</key><string>all2it</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>MIT License, All2it contributors</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>All2it lists the names of your files so you can search them. Nothing leaves this Mac.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>All2it lists the names of your files so you can search them. Nothing leaves this Mac.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>All2it lists the names of your files so you can search them. Nothing leaves this Mac.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>All2it lists the names of files on connected drives so you can search them. Nothing leaves this Mac.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>All2it lists the names of files in folders you add from your network. Nothing leaves this Mac.</string>
+</dict></plist>
