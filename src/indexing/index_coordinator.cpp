@@ -7,28 +7,17 @@
 
 #include "common/log.h"
 #include "common/unicode.h"
+#include "common/path.h"
+#include "indexing/index_coordinator_worker.h"
+#include "platform/system.h"
+#ifdef _WIN32
 #include "indexing/fast_scan.h"
-#include "platform/windows/win_util.h"
+#endif
 
 namespace a2 {
 
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
-
-struct IndexCoordinator::Worker {
-    win::Volume volume;
-    std::uint8_t slot = 0;
-    std::thread thread;
-    std::atomic<bool> stop{false};
-    std::atomic<std::uint64_t> progress{0};
-    // guarded by IndexCoordinator::m_
-    bool rescan = false, rescanWithMft = false, finished = false;
-    std::uint64_t denied = 0;
-    double scanSeconds = 0;
-    std::string message;
-    // used by the worker thread only
-    UsnJournal journal;
-};
 
 IndexCoordinator::IndexCoordinator(FileIndex& index, std::filesystem::path snapshot, IndexingConfig config)
     : index_(index), store_(std::move(snapshot)), rankRunner_(std::min(3u, ParallelRunner::defaultSearchWorkers())), config_(std::move(config)),
@@ -154,7 +143,7 @@ bool IndexCoordinator::waitFor(Worker& w, std::chrono::milliseconds t) {
 // ---------------------------------------------------------------- maintenance thread
 
 void IndexCoordinator::maintenance() {
-    SetThreadDescription(GetCurrentThread(), L"a2 index maintenance");
+    sys::setThreadName("a2 maintenance");
     const auto t0 = Clock::now();
     const auto loaded = store_.load(index_);
     if (loaded == IndexStore::LoadResult::Corrupt || loaded == IndexStore::LoadResult::OtherVersion) {
@@ -176,7 +165,7 @@ void IndexCoordinator::maintenance() {
     { std::lock_guard l(m_); phase_ = IndexingStatus::Phase::Running; }
 
     auto lastSave = Clock::now();
-    auto mask = win::logicalDriveMask();
+    auto mask = sys::mountSignature();
     bool wasIndexing = false;
     unsigned ticks = 0;
     for (;;) {
@@ -191,7 +180,7 @@ void IndexCoordinator::maintenance() {
             // A worker that ended (drive removed) is started again as soon as the drive is back.
             for (const auto& w : workers_) changed |= w->finished;
         }
-        const auto now = win::logicalDriveMask();
+        const auto now = sys::mountSignature();
         if (changed || now != mask) refreshVolumes();
         mask = now;
 
@@ -211,26 +200,26 @@ void IndexCoordinator::maintenance() {
 // Brings the set of workers in line with the drives present and the configuration.
 void IndexCoordinator::refreshVolumes() {
     const IndexingConfig cfg = config();
-    std::vector<win::Volume> want;
-    const auto enabled = [&](const win::Volume& v) { return std::find(cfg.disabledVolumes.begin(), cfg.disabledVolumes.end(), v.key) == cfg.disabledVolumes.end(); };
+    std::vector<sys::Volume> want;
+    const auto enabled = [&](const sys::Volume& v) { return std::find(cfg.disabledVolumes.begin(), cfg.disabledVolumes.end(), v.key) == cfg.disabledVolumes.end(); };
     // A known root can be missing because it is unplugged (keep its entries) or because the user no longer wants it (drop them).
     const auto configured = [&](const std::string& key, const std::string& root, bool removable) {
         if (std::find(cfg.disabledVolumes.begin(), cfg.disabledVolumes.end(), key) != cfg.disabledVolumes.end()) return false;
         const std::string name = foldText(root);
-        if (std::any_of(cfg.extraFolders.begin(), cfg.extraFolders.end(), [&](std::string f) { while (f.size() > 1 && f.back() == '\\') f.pop_back(); return foldText(f) == name; })) return true;
-        return root.size() == 2 && cfg.discoverDrives && (removable ? cfg.indexRemovableDrives : cfg.indexFixedDrives);
+        if (std::any_of(cfg.extraFolders.begin(), cfg.extraFolders.end(), [&](std::string f) { while (f.size() > 1 && isSeparator(f.back())) f.pop_back(); return foldText(f) == name; })) return true;
+        return sys::isVolumeRoot(key, root) && cfg.discoverDrives && (removable ? cfg.indexRemovableDrives : cfg.indexFixedDrives);
     };
     if (cfg.discoverDrives)
-        for (auto& v : win::enumerateVolumes())
+        for (auto& v : sys::enumerateVolumes())
             if (!v.network && (v.removable ? cfg.indexRemovableDrives : cfg.indexFixedDrives) && enabled(v)) want.push_back(std::move(v));
     for (const auto& f : cfg.extraFolders)
-        if (auto v = win::describeRoot(f); v && enabled(*v)) want.push_back(std::move(*v));
+        if (auto v = sys::describeRoot(f); v && enabled(*v)) want.push_back(std::move(*v));
 
     std::vector<std::unique_ptr<Worker>> retired;
     {
         std::lock_guard l(m_);
         for (auto it = workers_.begin(); it != workers_.end();) {
-            const auto match = std::find_if(want.begin(), want.end(), [&](const win::Volume& v) { return v.key == (*it)->volume.key && v.root == (*it)->volume.root; });
+            const auto match = std::find_if(want.begin(), want.end(), [&](const sys::Volume& v) { return v.key == (*it)->volume.key && v.root == (*it)->volume.root; });
             if (match == want.end() || (*it)->finished) {
                 (*it)->stop = true;
                 retired.push_back(std::move(*it));
@@ -277,9 +266,10 @@ void IndexCoordinator::refreshVolumes() {
             vi.label = v.label;
             vi.fileSystem = v.fileSystem;
             vi.removable = v.removable;
+            const std::string name = sys::rootName(v.root);
             FileRecord root;
             root.id = v.rootId;
-            root.name = v.root;
+            root.name = name;
             root.attributes = attr::Directory;
             wr.upsert(w->slot, root);
         } catch (const std::length_error&) {
@@ -297,20 +287,25 @@ void IndexCoordinator::refreshVolumes() {
 // ---------------------------------------------------------------- volume worker
 
 void IndexCoordinator::workerMain(Worker& w) {
-    SetThreadDescription(GetCurrentThread(), L"a2 volume worker");
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-    const bool ntfs = w.volume.ntfs() && !w.volume.network;
-    if (ntfs) w.journal.open(w.volume.root);
+    sys::setThreadName("a2 volume");
+    sys::lowerThreadPriority();
+#ifdef _WIN32
+    if (w.volume.ntfs() && !w.volume.network) w.journal.open(w.volume.root);
+#endif
+    if (!w.hasJournal()) w.watcher = DirectoryWatcher::create(w.volume);  // before any scan, so nothing is missed in between
 
-    bool needScan;
-    {
+    // A checkpoint is usable only if it belongs to this very journal and has not been overwritten yet.
+    const auto upToDate = [&] {
         const auto r = index_.read();
         const auto& vi = index_.volumeInfo(w.slot);
-        needScan = !vi.scanComplete || vi.journalId == 0;
+        if (!vi.scanComplete || vi.journalId == 0) return false;
+#ifdef _WIN32
         UsnJournal::Info ji;
-        // The checkpoint is usable only if it belongs to this very journal and has not been overwritten yet.
-        if (!needScan) needScan = w.journal.query(ji) != UsnJournal::Status::Ok || ji.journalId != vi.journalId || vi.nextUsn < ji.first || vi.nextUsn > ji.next;
-    }
+        if (w.hasJournal()) return w.journal.query(ji) == UsnJournal::Status::Ok && ji.journalId == vi.journalId && vi.nextUsn >= ji.first && vi.nextUsn <= ji.next;
+#endif
+        return vi.provider == ProviderKind::PathScan && w.watcher && w.watcher->resume({vi.journalId, vi.nextUsn});
+    };
+    bool needScan = !upToDate();
     bool mft = false;
     while (!w.stop) {
         {
@@ -332,7 +327,12 @@ void IndexCoordinator::workerMain(Worker& w) {
         } else {
             setState(w, VolumeState::Ready);
         }
-        const bool keep = w.journal.isOpen() && [&] { const auto r = index_.read(); return index_.volumeInfo(w.slot).journalId != 0; }() ? followJournal(w) : followDirectory(w);
+        #ifdef _WIN32
+        const bool byJournal = w.hasJournal() && [&] { const auto r = index_.read(); return index_.volumeInfo(w.slot).journalId != 0; }();
+        const bool keep = byJournal ? followJournal(w) : followDirectory(w);
+#else
+        const bool keep = followDirectory(w);
+#endif
         if (!keep) break;
         needScan = !w.stop;
     }
@@ -342,20 +342,33 @@ void IndexCoordinator::workerMain(Worker& w) {
         std::unique_lock l(m_);
         cv_.wait_for(l, 2s, [&] { return w.stop.load(); });  // avoid a tight restart loop on a flaky device
     }
-    w.journal.close();  // do not keep a handle that would block "safely remove"
+    // Do not keep handles that would block "safely remove".
+#ifdef _WIN32
+    w.journal.close();
+#endif
+    w.watcher.reset();
     std::lock_guard l(m_);
     w.finished = true;
 }
 
 bool IndexCoordinator::scan(Worker& w, bool useMft) {
-    const win::FullSpeed fast;
+    const sys::FullSpeed fast;
     const std::shared_lock keepNumbers(renumbering_);
     const auto t0 = Clock::now();
     w.progress = 0;
     setState(w, VolumeState::Indexing);
-    UsnJournal::Info ji;
-    const bool journal = w.journal.isOpen() && w.journal.query(ji) == UsnJournal::Status::Ok;  // taken before the scan, so changes during it are replayed
-    const bool stableIds = journal;  // everything without a journal is tracked by path
+    // Taken before the scan, so changes during it are replayed afterwards.
+    std::uint64_t journalId = 0;
+    std::int64_t journalNext = 0;
+#ifdef _WIN32
+    if (UsnJournal::Info ji; w.hasJournal() && w.journal.query(ji) == UsnJournal::Status::Ok) { journalId = ji.journalId; journalNext = ji.next; }
+#endif
+    const bool stableIds = journalId != 0;  // everything without a journal is tracked by path
+    w.early.clear();
+    if (!stableIds) {
+        if (!w.watcher) w.watcher = DirectoryWatcher::create(w.volume);
+        if (w.watcher) { const auto c = w.watcher->checkpoint(); journalId = c.journal; journalNext = c.next; }
+    }
 
     std::vector<bool> seen;
     {
@@ -363,9 +376,10 @@ bool IndexCoordinator::scan(Worker& w, bool useMft) {
         if (wr.volume(w.slot).scanComplete && (wr.volume(w.slot).provider == ProviderKind::PathScan) == stableIds) {
             // Ids of the two schemes must never mix.
             wr.removeVolumeEntries(w.slot);
+            const std::string name = sys::rootName(w.volume.root);
             FileRecord root;
             root.id = w.volume.rootId;
-            root.name = w.volume.root;
+            root.name = name;
             root.attributes = attr::Directory;
             wr.upsert(w.slot, root);
         }
@@ -396,12 +410,30 @@ bool IndexCoordinator::scan(Worker& w, bool useMft) {
     ProviderKind provider = stableIds ? ProviderKind::FileIdScan : ProviderKind::PathScan;
     std::string note;
     bool done = false;
+#ifdef _WIN32
     if (useMft && stableIds) {
         FastScanResult f = fastScan(w.volume.root, w.volume.rootId, o, sink);
         if (f.ok) { st = f.stats; provider = ProviderKind::NtfsMft; done = true; }
         else { note = "Fast NTFS scan not used: " + f.error; log::info("scan.mft_fallback", {{"slot", static_cast<int>(w.slot)}, {"declined", f.declined ? 1 : 0}}); }
     }
-    if (!done) st = scanTree(w.volume.root, w.volume.rootId, o, sink);
+#else
+    (void)useMft;
+#endif
+    if (!done) {
+        // System buffers for change reports are small, so they are emptied while the scan runs.
+        std::atomic<bool> scanning{true}, lost{false};
+        std::thread pump;
+        if (!stableIds && w.watcher) {
+            o.onDirectory = [&](const std::string& path, std::uint64_t id) { w.watcher->addDirectory(path, id); };
+            pump = std::thread([&] {
+                while (scanning) if (w.watcher->wait(100ms, w.early) == DirectoryWatcher::Event::Lost || w.early.size() > 1'000'000) { lost = true; w.early.clear(); }
+            });
+        }
+        st = scanTree(w.volume.root, w.volume.rootId, o, sink);
+        scanning = false;
+        if (pump.joinable()) pump.join();
+        if (lost) note = "Many files changed during the scan, so some recent changes may be missing until the next one";
+    }
     if (!st.complete()) return false;
 
     const double secs = std::chrono::duration<double>(Clock::now() - t0).count();
@@ -411,8 +443,8 @@ bool IndexCoordinator::scan(Worker& w, bool useMft) {
         removed = wr.removeUnseen(w.slot, seen);
         auto& v = wr.volume(w.slot);
         v.provider = provider;
-        v.journalId = journal ? ji.journalId : 0;
-        v.nextUsn = journal ? ji.next : 0;
+        v.journalId = journalId;
+        v.nextUsn = journalNext;
         v.scanComplete = true;
         v.lastFullScan = static_cast<Seconds32>(std::time(nullptr));
         v.state = VolumeState::Ready;
@@ -426,178 +458,13 @@ bool IndexCoordinator::scan(Worker& w, bool useMft) {
     return true;
 }
 
-bool IndexCoordinator::followJournal(Worker& w) {
-    std::uint64_t journalId;
-    std::int64_t next;
-    {
-        const auto r = index_.read();
-        journalId = index_.volumeInfo(w.slot).journalId;
-        next = index_.volumeInfo(w.slot).nextUsn;
-    }
-    const auto interval = config().pollInterval;
-    std::vector<UsnJournal::Event> events;
-    int errors = 0;
-    while (waitFor(w, interval)) {
-        { std::lock_guard l(m_); if (w.rescan) return true; if (paused_) continue; }
-        bool more = true;
-        while (more && !w.stop && !paused_) {
-            events.clear();
-            const auto s = w.journal.read(journalId, next, events, more);
-            if (s == UsnJournal::Status::Ok) {
-                errors = 0;
-                if (!events.empty()) applyJournal(w, events, next);
-                continue;
-            }
-            if (s == UsnJournal::Status::Gap || s == UsnJournal::Status::NotSupported) {
-                log::warn("journal.gap", {{"slot", static_cast<int>(w.slot)}, {"status", static_cast<int>(s)}});
-                return true;  // rescan
-            }
-            if (s == UsnJournal::Status::VolumeGone || ++errors > 5) return false;
-            break;
-        }
-    }
-    return true;
-}
-
-void IndexCoordinator::applyJournal(Worker& w, std::vector<UsnJournal::Event>& events, std::int64_t next) {
-    struct Item { std::uint64_t id, parent; std::uint32_t reason; bool known = false, wanted = false; };
-    std::vector<Item> items;
-    {
-        std::unordered_map<std::uint64_t, std::size_t> at;
-        for (const auto& e : events) {
-            const auto [it, fresh] = at.emplace(e.id, items.size());
-            if (fresh) items.push_back({e.id, e.parentId, 0});
-            items[it->second].parent = e.parentId;  // the latest record names the current parent
-            items[it->second].reason |= e.reason;
-        }
-    }
-    {
-        // The journal covers the whole volume, including places that are excluded or outside a folder root.
-        const auto r = index_.read();
-        std::unordered_set<std::uint64_t> fresh;
-        for (auto& i : items) {
-            i.known = !index_.findAll(w.slot, i.id).empty();
-            i.wanted = i.known || index_.findDirectory(w.slot, i.parent) != kNoEntry;
-            if (i.wanted) fresh.insert(i.id);
-        }
-        for (bool grew = true; grew;) {
-            grew = false;
-            for (auto& i : items) if (!i.wanted && fresh.contains(i.parent)) { i.wanted = grew = true; fresh.insert(i.id); }
-        }
-    }
-    std::erase_if(items, [](const Item& i) { return !i.wanted; });
-
-    // Look up the present state of every touched file. Reading the truth from disk makes replaying idempotent:
-    // repeating or reordering events cannot corrupt the index.
-    std::vector<ResolvedFile> now(items.size());
-    const auto resolve = [&](std::size_t i) {
-        if (items[i].reason & UsnJournal::kDelete) now[i].status = ResolvedFile::Status::Gone;  // ids are never reused, so this is final
-        else now[i] = resolveFileId(w.journal.handle(), items[i].id);
-    };
-    if (items.size() < 256) {
-        for (std::size_t i = 0; i < items.size(); ++i) resolve(i);
-    } else {
-        std::atomic<std::size_t> cursor{0};
-        std::vector<std::thread> pool;
-        const auto run = [&] { for (std::size_t i; (i = cursor.fetch_add(1)) < items.size() && !w.stop;) resolve(i); };
-        for (int t = 0; t < 4; ++t) pool.emplace_back(run);
-        for (auto& t : pool) t.join();
-        if (w.stop) return;  // nothing applied and the checkpoint is unchanged: replayed next time
-    }
-
-    struct Link { std::uint64_t parent; std::string name; };
-    std::vector<std::vector<Link>> links(items.size());
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        // After a link was removed, the record names the folder of the link that is gone, so ask for the remaining ones.
-        if (now[i].status != ResolvedFile::Status::Found || (now[i].links < 2 && !(items[i].reason & UsnJournal::kHardLink))) continue;
-        wchar_t buf[32768];
-        DWORD n = 32768;
-        const std::wstring drive = toWide(w.volume.root.substr(0, 2));
-        const HANDLE f = FindFirstFileNameW(win::extendedPath(drive + now[i].path).c_str(), 0, &n, buf);
-        if (f == INVALID_HANDLE_VALUE) continue;
-        do {
-            const std::wstring p = buf;
-            const auto cut = p.find_last_of(L'\\');
-            const auto dir = resolvePath(drive + p.substr(0, std::max<std::size_t>(cut, 1)));
-            if (dir.status == ResolvedFile::Status::Found) links[i].push_back({dir.record.id, toUtf8(p.substr(cut + 1))});
-            n = 32768;
-        } while (FindNextFileNameW(f, &n, buf));
-        FindClose(f);
-    }
-
-    const auto rs = rules();
-    std::vector<EntryChange> changes;
-    struct Subtree { std::string path; std::uint64_t id; };
-    std::vector<Subtree> subtrees;
-    std::vector<std::size_t> todo(items.size());
-    for (std::size_t i = 0; i < todo.size(); ++i) todo[i] = i;
-    const auto apply = [&](FileIndex::Writer& wr, std::size_t i, bool last) {
-        const Item& it = items[i];
-        ResolvedFile& f = now[i];
-        if (f.status == ResolvedFile::Status::Gone) {
-            if (wr.removeId(w.slot, it.id)) changes.push_back({w.slot, it.id, true});
-            return true;
-        }
-        if (f.status != ResolvedFile::Status::Found) return true;  // locked or no access: keep what we have
-        FileRecord r = f.record;
-        r.id = it.id;
-        const auto put = [&](std::uint64_t parent, const std::string& name, FileIndex::Links mode) {
-            const EntryRef dir = index_.findDirectory(w.slot, parent);
-            if (dir == kNoEntry) return false;
-            if (rs->excludes(index_.path(dir), name, r.attributes)) { wr.removeId(w.slot, it.id); return true; }
-            r.parentId = parent;
-            r.name = name;
-            wr.upsert(w.slot, r, mode);
-            return true;
-        };
-        if (!links[i].empty()) {
-            std::unordered_set<std::string> current;
-            for (const auto& l : links[i]) if (put(l.parent, l.name, FileIndex::Links::Add)) current.insert(std::to_string(l.parent) + "|" + l.name);
-            for (EntryRef e : index_.findAll(w.slot, it.id)) {
-                const EntryRef p = index_.parent(e);
-                if (p == kNoEntry || !current.contains(std::to_string(index_.id(p)) + "|" + std::string(index_.name(e)))) wr.removeEntry(e);
-            }
-            changes.push_back({w.slot, it.id, false});
-            return true;
-        }
-        if (it.id == w.volume.rootId) return true;
-        const bool isNewDir = r.isDirectory() && index_.findDirectory(w.slot, it.id) == kNoEntry;
-        if (!put(it.parent, f.name, FileIndex::Links::Sole)) {
-            if (!last) return false;                                              // its new folder may follow in this batch
-            if (wr.removeId(w.slot, it.id)) changes.push_back({w.slot, it.id, true});  // moved to a place that is not indexed
-            return true;
-        }
-        changes.push_back({w.slot, it.id, false});
-        // A folder that arrives with contents (moved in from an unindexed place) reports only itself.
-        if (isNewDir && !(it.reason & UsnJournal::kCreate) && !(r.attributes & attr::Reparse))
-            if (const EntryRef e = index_.findDirectory(w.slot, it.id); e != kNoEntry) subtrees.push_back({index_.path(e), it.id});
-        return true;
-    };
-    for (bool last = false;; ) {
-        std::vector<std::size_t> retry;
-        for (std::size_t at = 0; at < todo.size();) {
-            auto wr = index_.write();
-            for (const std::size_t end = std::min(todo.size(), at + 1024); at < end; ++at) if (!apply(wr, todo[at], last)) retry.push_back(todo[at]);
-        }
-        if (retry.empty()) break;
-        last = retry.size() == todo.size();
-        todo = std::move(retry);
-    }
-    for (const auto& s : subtrees) indexSubtree(w, s.path, s.id, changes);
-    {
-        auto wr = index_.write();
-        wr.volume(w.slot).nextUsn = next;  // the checkpoint moves only after its changes are in
-        if (!changes.empty()) wr.touch();
-    }
-    if (listener_ && !changes.empty()) listener_(changes);
-}
-
 void IndexCoordinator::indexSubtree(Worker& w, const std::string& path, std::uint64_t id, std::vector<EntryChange>& changes) {
     const auto rs = rules();
     ScanOptions o;
     o.threads = 2;
     o.exclusions = rs.get();
     o.cancel = &w.stop;
+    if (w.watcher) o.onDirectory = [&w](const std::string& p, std::uint64_t d) { w.watcher->addDirectory(p, d); };
     {
         const auto r = index_.read();
         o.syntheticIds = index_.volumeInfo(w.slot).provider == ProviderKind::PathScan;
@@ -611,89 +478,95 @@ void IndexCoordinator::indexSubtree(Worker& w, const std::string& path, std::uin
     });
 }
 
-// FAT, exFAT, ReFS and network folders have no readable journal: watch the tree with ReadDirectoryChangesW while running.
-// Changes made while the application is closed are found by the full scan each start does for these volumes.
+// Everything without an NTFS journal: changes are reported per path while running. On macOS the history since the last run is
+// replayed as well; elsewhere changes made while the program was closed are found by the scan each start does.
 bool IndexCoordinator::followDirectory(Worker& w) {
-    const std::wstring root = win::extendedPath(toWide(w.volume.root));
-    const win::UniqueHandle dir(CreateFileW(root.c_str(), FILE_LIST_DIRECTORY, win::kShareAll, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr));
-    if (!dir) return false;
-    const win::UniqueHandle event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
-    std::vector<DWORD> buf(w.volume.network ? 16 << 10 : 64 << 10);  // SMB rejects buffers above 64 KB
-    OVERLAPPED ov{};
-    ov.hEvent = event.get();
-    constexpr DWORD filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_ATTRIBUTES | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
-    const auto arm = [&] {
-        ResetEvent(event.get());
-        return ReadDirectoryChangesW(dir.get(), buf.data(), static_cast<DWORD>(buf.size() * sizeof(DWORD)), TRUE, filter, nullptr, &ov, nullptr) != 0;
-    };
-    if (!arm()) {
-        std::lock_guard l(m_);
-        w.message = "Changes are not reported by this file system; use Rescan to refresh";
+    if (!w.watcher) {
+        { std::lock_guard l(m_); w.message = "Changes are not reported by this file system; use Rescan to refresh"; }
+        while (waitFor(w, 2s)) {
+            if (!sys::exists(w.volume.root)) return false;
+            std::lock_guard l(m_);
+            if (w.rescan) return true;
+        }
+        return true;
     }
-    const auto finish = [&](bool r) {
-        DWORD n = 0;
-        if (CancelIoEx(dir.get(), &ov) || GetLastError() != ERROR_NOT_FOUND) GetOverlappedResult(dir.get(), &ov, &n, TRUE);
-        return r;
-    };
-    auto lastAlive = Clock::now();
-    while (!w.stop) {
-        const DWORD r = WaitForSingleObject(event.get(), 300);
-        { std::lock_guard l(m_); if (w.rescan) return finish(true); }
-        if (Clock::now() - lastAlive > 2s) {
-            lastAlive = Clock::now();
-            if (GetFileAttributesW(root.c_str()) == INVALID_FILE_ATTRIBUTES) return finish(false);
+    std::vector<DirectoryWatcher::Change> changes = std::move(w.early);
+    w.early = {};
+    auto lastScan = Clock::now();
+    bool limited = false;
+    for (;;) {
+        if (!changes.empty()) applyChanges(w, changes);
+        changes.clear();
+        if (const auto c = w.watcher->checkpoint(); c.journal) {
+            auto wr = index_.write();
+            wr.volume(w.slot).journalId = c.journal;
+            wr.volume(w.slot).nextUsn = c.next;
         }
-        if (r != WAIT_OBJECT_0) continue;
-        DWORD bytes = 0;
-        if (!GetOverlappedResult(dir.get(), &ov, &bytes, FALSE)) return GetFileAttributesW(root.c_str()) != INVALID_FILE_ATTRIBUTES;
-        if (bytes == 0) return true;  // too many changes at once: rescan
-        std::vector<std::string> touched;
-        for (const char* p = reinterpret_cast<const char*>(buf.data());;) {
-            const auto& n = *reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(p);
-            touched.push_back(toUtf8(std::wstring_view(n.FileName, n.FileNameLength / sizeof(wchar_t))));
-            if (!n.NextEntryOffset) break;
-            p += n.NextEntryOffset;
+        if (w.stop) return true;
+        if (!limited && !w.watcher->limitation().empty()) { limited = true; std::lock_guard l(m_); w.message = w.watcher->limitation(); }
+        if (limited && Clock::now() - lastScan > 30min) return true;
+        { std::lock_guard l(m_); if (w.rescan) return true; }
+        const auto e = w.watcher->wait(300ms, changes);
+        if (e == DirectoryWatcher::Event::Gone) return false;
+        if (e == DirectoryWatcher::Event::Lost) { log::warn("watch.lost", {{"slot", static_cast<int>(w.slot)}}); return true; }
+        if (e == DirectoryWatcher::Event::Changes && !w.stop) {  // writing a file causes several reports; take them together
+            std::this_thread::sleep_for(50ms);
+            if (w.watcher->wait(0ms, changes) == DirectoryWatcher::Event::Lost) return true;
         }
-        if (!arm()) return false;
-        std::vector<EntryChange> changes;
-        const auto rs = rules();
-        for (const auto& rel : touched) {
+    }
+}
+
+void IndexCoordinator::applyChanges(Worker& w, const std::vector<DirectoryWatcher::Change>& reports) {
+    std::vector<EntryChange> changes;
+    const auto rs = rules();
+    std::unordered_set<std::string> done;
+    for (std::size_t n = 0; n < reports.size() && !w.stop; ++n) {
+        const auto& c = reports[n];
+        const std::string key = std::to_string(c.parentId) + (c.newDirectory ? "+" : "|") + c.path;
+        if (!done.insert(key).second && !c.newDirectory) continue;  // the state on disk is the same for every repeat
+        std::uint64_t parent = c.parentId ? c.parentId : w.volume.rootId;
+        std::string parentPath = w.volume.root, name = c.path;
+        bool excluded = false;
+        if (c.parentId) {
+            const auto r = index_.read();
+            const EntryRef dir = index_.findDirectory(w.slot, parent);
+            if (dir == kNoEntry) continue;  // gone or excluded meanwhile
+            parentPath = index_.path(dir);
+        } else {
             // Walk down from the root so ids can be derived and missing parents are noticed.
-            std::uint64_t parent = w.volume.rootId;
-            std::string parentPath = w.volume.root;
             std::size_t at = 0;
-            bool excluded = false;
-            for (std::size_t cut; (cut = rel.find('\\', at)) != std::string::npos && !excluded; at = cut + 1) {
-                const std::string part = rel.substr(at, cut - at);
+            for (std::size_t cut; (cut = c.path.find(kSep, at)) != std::string::npos && !excluded; at = cut + 1) {
+                const std::string part = c.path.substr(at, cut - at);
                 excluded = rs->excludes(parentPath, part, attr::Directory);
                 parent = syntheticId(parent, part);
-                parentPath += "\\" + part;
+                parentPath = joinPath(parentPath, part);
             }
-            if (excluded) continue;
-            const std::string name = rel.substr(at);
-            const std::uint64_t id = syntheticId(parent, name);
-            ResolvedFile f = resolvePath(toWide(parentPath + "\\" + name));
-            if (f.status == ResolvedFile::Status::VolumeGone) return finish(false);
-            bool subtree = false;
-            {
-                auto wr = index_.write();
-                if (f.status == ResolvedFile::Status::Gone) {
-                    if (wr.removeId(w.slot, id)) changes.push_back({w.slot, id, true});
-                } else if (f.status == ResolvedFile::Status::Found && index_.findDirectory(w.slot, parent) != kNoEntry && !rs->excludes(parentPath, name, f.record.attributes)) {
-                    FileRecord rec = f.record;
-                    rec.id = id;
-                    rec.parentId = parent;
-                    rec.name = f.name.empty() ? std::string_view(name) : std::string_view(f.name);
-                    subtree = rec.isDirectory() && index_.findDirectory(w.slot, id) == kNoEntry;
-                    wr.upsert(w.slot, rec, FileIndex::Links::Sole);
-                    changes.push_back({w.slot, id, false});
-                }
-            }
-            if (subtree) indexSubtree(w, parentPath + "\\" + name, id, changes);
+            name = c.path.substr(at);
         }
-        if (listener_ && !changes.empty()) listener_(changes);
+        if (excluded || name.empty()) continue;
+        const std::string path = joinPath(parentPath, name);
+        std::uint64_t id = syntheticId(parent, name);
+        const sys::ResolvedFile f = sys::resolvePath(path);
+        bool subtree = false;
+        {
+            auto wr = index_.write();
+            if (f.status == sys::ResolvedFile::Status::Gone) {
+                if (wr.removeId(w.slot, id)) changes.push_back({w.slot, id, true});
+            } else if (f.status == sys::ResolvedFile::Status::Found && index_.findDirectory(w.slot, parent) != kNoEntry && !rs->excludes(parentPath, name, f.record.attributes)) {
+                FileRecord rec = f.record;
+                rec.name = f.name.empty() ? std::string_view(name) : std::string_view(f.name);
+                rec.parentId = parent;
+                rec.id = id = syntheticId(parent, rec.name);
+                // A new folder may have replaced another one of the same name, so what was below it does not count any more.
+                if (c.newDirectory && rec.isDirectory()) wr.removeId(w.slot, id);
+                subtree = rec.isDirectory() && index_.findDirectory(w.slot, id) == kNoEntry;
+                wr.upsert(w.slot, rec, FileIndex::Links::Sole);
+                changes.push_back({w.slot, id, false});
+            }
+        }
+        if (subtree) indexSubtree(w, path, id, changes);
     }
-    return finish(true);
+    if (listener_ && !changes.empty()) listener_(changes);
 }
 
 }  // namespace a2

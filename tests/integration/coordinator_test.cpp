@@ -1,4 +1,7 @@
 #include <gtest/gtest.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include <random>
 #include "indexing/index_coordinator.h"
 #include "test_util.h"
@@ -36,7 +39,7 @@ protected:
     }
     std::set<std::string> onDisk() const {
         std::set<std::string> s;
-        for (const auto& e : fs::recursive_directory_iterator(data.path())) s.insert(toUtf8(e.path().wstring()));
+        for (const auto& e : fs::recursive_directory_iterator(data.path())) s.insert(utf8(e.path()));
         return s;
     }
     void expectInSync(const App& a) {
@@ -62,7 +65,7 @@ TEST_F(CoordinatorTest, InitialScanAndLiveChanges) {
     fs::rename(data / L"b", data / L"renamed");                    // rename a folder with children
     expectInSync(*app);
     writeFile(data / L"renamed" / L"moved.txt", std::string(5000, 'x'));  // grow
-    EXPECT_TRUE(eventually([&] { const auto l = app->index.read(); const auto e = app->index.findPath(toUtf8((data / L"renamed" / L"moved.txt").wstring())); return e != kNoEntry && app->index.size(e) == 5000; }));
+    EXPECT_TRUE(eventually([&] { const auto l = app->index.read(); const auto e = app->index.findPath(utf8(data / L"renamed" / L"moved.txt")); return e != kNoEntry && app->index.size(e) == 5000; }));
     fs::remove_all(data / L"renamed");                             // delete a tree
     expectInSync(*app);
 }
@@ -133,7 +136,7 @@ TEST_F(CoordinatorTest, ExclusionsApplyToScanAndChanges) {
     cfg.exclusions.namePatterns = {"node_modules"};
     cfg.exclusions.extensions = {"tmp"};
     auto app = launch(cfg);
-    const std::set<std::string> want{toUtf8((data / L"keep.txt").wstring())};
+    const std::set<std::string> want{utf8(data / L"keep.txt")};
     EXPECT_EQ(paths(app->index), want);
     writeFile(data / L"node_modules" / L"later.js");
     writeFile(data / L"b.tmp");
@@ -169,6 +172,7 @@ TEST_F(CoordinatorTest, SeveralRootsStayApartAndCanBeSwitchedOff) {
     app->c->setConfig(cfg);
     EXPECT_TRUE(eventually([&] { return nameSet(app->index, "is:file") == Set{"one"}; }));
 }
+#ifdef _WIN32
 TEST_F(CoordinatorTest, DriveDisconnectAndReconnect) {
     // A substituted drive letter behaves like a volume that can be removed and come back without administrator rights.
     writeFile(data / L"usb file.txt");
@@ -193,6 +197,23 @@ TEST_F(CoordinatorTest, DriveDisconnectAndReconnect) {
     }
     DefineDosDeviceW(DDD_REMOVE_DEFINITION, dev.c_str(), nullptr);
 }
+#else
+TEST_F(CoordinatorTest, RootDisappearsAndReturns) {
+    // The same steps as for an unplugged drive. Real mounting and unmounting is covered by tests/linux/filesystems.sh.
+    TempDir away;
+    writeFile(data / L"disk" / L"usb file.txt");
+    IndexingConfig cfg;
+    cfg.extraFolders = {utf8(data / L"disk")};
+    auto app = launch(cfg);
+    EXPECT_EQ(nameSet(app->index, "usb"), Set{"usb file.txt"});
+    fs::rename(data / L"disk", away / L"disk");
+    EXPECT_TRUE(eventually([&] { return app->c->status().volumes.at(0).state == VolumeState::Offline; }));
+    EXPECT_EQ(nameSet(app->index, "usb"), Set{"usb file.txt"}) << "entries of an offline drive are kept";
+    writeFile(away / L"disk" / L"usb second.txt");
+    fs::rename(away / L"disk", data / L"disk");
+    EXPECT_TRUE(eventually([&] { return nameSet(app->index, "usb").size() == 2; }, std::chrono::seconds(30)));
+}
+#endif
 TEST_F(CoordinatorTest, ChurnStressStaysInSync) {
     auto app = launch();
     std::mt19937 rng(17);
@@ -227,6 +248,7 @@ TEST_F(CoordinatorTest, RepeatedStartAndStop) {
     expectInSync(*app);
 }
 
+#ifdef _WIN32
 // The directory-watching path used for FAT, exFAT, ReFS and network folders, reached through this PC's loopback share if it exists.
 TEST_F(CoordinatorTest, NetworkPathFallsBackToWatching) {
     const std::string unc = "\\\\localhost\\" + root.substr(0, 1) + "$" + root.substr(2);
@@ -245,3 +267,4 @@ TEST_F(CoordinatorTest, NetworkPathFallsBackToWatching) {
     fs::remove_all(data / L"a");
     EXPECT_TRUE(eventually(synced));
 }
+#endif

@@ -129,7 +129,7 @@ TEST(SearchProperty, MatchesBruteForceAndSortsTotally) {
         {"über", [&](auto& ix, auto e) { return has(ix.name(e), "über"); }},
         {"report*.pdf", [&](auto& ix, auto e) { const auto n = foldText(ix.name(e)); return n.starts_with("report") && n.ends_with(".pdf"); }},
         {"path:img", [&](auto& ix, auto e) { return has(ix.path(e), "img"); }},
-        {"2\\i", [&](auto& ix, auto e) { return has(ix.path(e), "2\\i"); }},
+        {"2\\i", [&](auto& ix, auto e) { return has(ix.path(e), P("2\\i")); }},
         {"data OR v2", [&](auto& ix, auto e) { return has(ix.name(e), "data") || has(ix.name(e), "v2"); }},
         {"!_", [&](auto& ix, auto e) { return !has(ix.name(e), "_"); }},
         {"ext:jpg size:>4GB", [&](auto& ix, auto e) { return !ix.isDirectory(e) && foldText(ix.name(e)).ends_with(".jpg") && ix.size(e) > (4ULL << 30); }},

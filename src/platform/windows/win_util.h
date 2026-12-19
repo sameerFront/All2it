@@ -31,15 +31,10 @@ inline constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHA
 std::wstring extendedPath(std::wstring_view path);
 std::string errorText(DWORD code);      // system message, UTF-8, no trailing newline
 bool isElevated();
-// Windows runs programs without a visible window on slow cores at low clock speed. While one of these objects exists the
+// Windows runs programs without a visible window on slow cores at low clock speed. Between these calls the
 // process asks for normal speed; used for scans, so the first index is not five times slower when started in the background.
-class FullSpeed {
-public:
-    FullSpeed();
-    ~FullSpeed();
-    FullSpeed(const FullSpeed&) = delete;
-    FullSpeed& operator=(const FullSpeed&) = delete;
-};
+void beginFullSpeed();
+void endFullSpeed();
 void keepThreadFast();  // the same, permanently, for the calling thread
 std::uint64_t fileTime(const FILETIME& t);
 // Errors that mean the whole volume went away rather than one file being unreadable.

@@ -2,8 +2,12 @@
 //   a2bench synthetic 1000000     deterministic dataset built in memory
 //   a2bench drives                real local drives, indexed with the normal scanner
 //   a2bench export 1000000 f.efu  writes the same synthetic dataset as an Everything file list for comparison runs
+#ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -17,17 +21,19 @@
 #include "common/unicode.h"
 #include "core/search.h"
 #include "indexing/filesystem_scanner.h"
-#include "platform/windows/volumes.h"
+#include "platform/volumes.h"
 #include "storage/index_store.h"
 
 using namespace a2;
 using Clock = std::chrono::steady_clock;
 static double ms(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
 static double mb(std::size_t b) { return static_cast<double>(b) / 1048576.0; }
-static PROCESS_MEMORY_COUNTERS_EX memory() {
+struct Memory { std::size_t own, peak; };
+#ifdef _WIN32
+static Memory memory() {
     PROCESS_MEMORY_COUNTERS_EX m{};
     GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&m), sizeof m);
-    return m;
+    return {m.PrivateUsage, m.PeakWorkingSetSize};
 }
 static double cpuSeconds() {
     FILETIME c, e, k, u;
@@ -35,6 +41,26 @@ static double cpuSeconds() {
     const auto v = [](FILETIME f) { return static_cast<double>((std::uint64_t{f.dwHighDateTime} << 32 | f.dwLowDateTime)) / 1e7; };
     return v(k) + v(u);
 }
+#else
+static Memory memory() {
+    rusage u{};
+    getrusage(RUSAGE_SELF, &u);
+    std::size_t own = 0;
+#ifdef __APPLE__
+    const std::size_t peak = static_cast<std::size_t>(u.ru_maxrss);
+#else
+    const std::size_t peak = static_cast<std::size_t>(u.ru_maxrss) * 1024;
+    std::ifstream f("/proc/self/status");
+    for (std::string line; std::getline(f, line);) if (line.starts_with("RssAnon:")) own = std::strtoull(line.c_str() + 8, nullptr, 10) * 1024;
+#endif
+    return {own, peak};
+}
+static double cpuSeconds() {
+    rusage u{};
+    getrusage(RUSAGE_SELF, &u);
+    return static_cast<double>(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + static_cast<double>(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6;
+}
+#endif
 
 // Names resembling a developer/office PC: word pairs, numbers, camera names, a share of Arabic, accented and long names.
 template <class F> static void synthetic(std::size_t count, F&& emit) {
@@ -126,7 +152,7 @@ static void report(FileIndex& ix, ParallelRunner& run, double buildMs, const cha
     std::filesystem::remove(file);
     const auto m = memory();
     std::printf("| Index memory | %.1f MB (%.0f bytes per entry) |\n| Process private memory | %.1f MB |\n| Peak working set | %.1f MB |\n", mb(ix.memoryBytes()),
-                static_cast<double>(ix.memoryBytes()) / static_cast<double>(std::max<std::size_t>(1, ix.liveCount())), mb(m.PrivateUsage), mb(m.PeakWorkingSetSize));
+                static_cast<double>(ix.memoryBytes()) / static_cast<double>(std::max<std::size_t>(1, ix.liveCount())), mb(m.own), mb(m.peak));
     // Incremental changes: the cost of one journal batch of 1,000 renames plus the search that follows.
     std::vector<EntryRef> sample;
     { const auto l = ix.read(); for (EntryRef e = 1; e < ix.slots() && sample.size() < 1000; e += std::max<EntryRef>(1, static_cast<EntryRef>(ix.slots() / 1001))) if (ix.visible(e) && !ix.isDirectory(e)) sample.push_back(e); }
@@ -168,7 +194,7 @@ int main(int argc, char** argv) {
     if (mode == "drives") {
         std::atomic<std::uint64_t> seen{0};
         const double cpu = cpuSeconds();
-        for (const auto& v : win::enumerateVolumes()) {
+        for (const auto& v : sys::enumerateVolumes()) {
             if (v.network) continue;
             addRoot(ix, v.key, v.root, v.rootId);
             const auto slot = static_cast<std::uint8_t>(ix.volumeCount() - 1);

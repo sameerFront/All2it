@@ -33,6 +33,7 @@ static bool translate(const QString& text, UINT& modifiers, UINT& key) {
 GlobalHotkey::GlobalHotkey(QObject* parent) : QObject(parent) { QCoreApplication::instance()->installNativeEventFilter(this); }
 GlobalHotkey::~GlobalHotkey() { set({}); if (auto* a = QCoreApplication::instance()) a->removeNativeEventFilter(this); }
 
+bool GlobalHotkey::supported() { return true; }
 bool GlobalHotkey::usable(const QKeySequence& s) { UINT m, k; return translate(s.toString(QKeySequence::PortableText), m, k); }
 
 bool GlobalHotkey::set(const QString& s) {

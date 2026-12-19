@@ -10,7 +10,7 @@
 #include <unordered_map>
 
 #include "common/unicode.h"
-#include "platform/windows/shell.h"
+#include "platform/shell.h"
 #include "ui/format.h"
 #include "ui/theme.h"
 
@@ -168,7 +168,7 @@ QVariant ResultsModel::headerData(int s, Qt::Orientation o, int role) const {
     if (o != Qt::Horizontal) return {};
     if (role == Qt::DisplayRole) return columnName(s);
     if (role == Qt::TextAlignmentRole) return QVariant::fromValue(s == Size ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter);
-    if (role == Qt::ToolTipRole && s == Accessed) return tr("Windows updates access dates rarely or not at all, so treat them as approximate.");
+    if (role == Qt::ToolTipRole && s == Accessed) return tr("The system updates access dates rarely or not at all, so treat them as approximate.");
     return {};
 }
 Qt::ItemFlags ResultsModel::flags(const QModelIndex& i) const {

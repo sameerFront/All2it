@@ -1,7 +1,6 @@
 #include "common/log.h"
 
-#include <windows.h>
-
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <mutex>
@@ -40,11 +39,14 @@ void shutdown() {
 void write(Level level, std::string_view event, std::initializer_list<Field> fields) {
     if (level < g_min) return;
     static constexpr const char* names[] = {"DEBUG", "INFO", "WARN", "ERROR"};
-    SYSTEMTIME t;
-    GetSystemTime(&t);
+    using namespace std::chrono;
+    const auto now = floor<milliseconds>(system_clock::now());
+    const auto midnight = floor<days>(now);
+    const year_month_day d(midnight);
+    const hh_mm_ss t(now - midnight);
     char head[64];
-    std::snprintf(head, sizeof head, "%04u-%02u-%02uT%02u:%02u:%02u.%03uZ %s ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
-                  t.wSecond, t.wMilliseconds, names[static_cast<int>(level)]);
+    std::snprintf(head, sizeof head, "%04d-%02u-%02uT%02d:%02d:%02d.%03dZ %s ", static_cast<int>(d.year()), static_cast<unsigned>(d.month()), static_cast<unsigned>(d.day()),
+                  static_cast<int>(t.hours().count()), static_cast<int>(t.minutes().count()), static_cast<int>(t.seconds().count()), static_cast<int>(t.subseconds().count()), names[static_cast<int>(level)]);
     std::string line = head;
     line += event;
     for (const auto& f : fields) {

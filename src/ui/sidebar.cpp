@@ -5,7 +5,8 @@
 #include <QMenu>
 #include <QPainter>
 
-#include "platform/windows/shell.h"
+#include "common/path.h"
+#include "platform/shell.h"
 #include "ui/format.h"
 
 namespace a2::ui {
@@ -57,7 +58,7 @@ void Sidebar::rebuild() {
     add(locations_, Everywhere, tr("Everywhere"), {}, Glyph::Globe);
     auto* fav = add(nullptr, Heading, tr("Favorites"), {}, Glyph::Star);
     for (const auto& f : ctx_.settings.favorites) {
-        const QString name = f.section('\\', -1, -1, QString::SectionSkipEmpty);
+        const QString name = f.section(QLatin1Char(kSep), -1, -1, QString::SectionSkipEmpty);
         add(fav, Favorite, name.isEmpty() ? f : name, f, Glyph::Folder)->setToolTip(0, f);
     }
     if (ctx_.settings.favorites.isEmpty()) add(fav, Hint, tr("Right-click a folder to add it"), {}, Glyph::Star);
@@ -189,7 +190,7 @@ void Sidebar::menu(const QPoint& pos) {
             if (!v) return;
             const std::string key = v->key;
             connect(m.addAction(tr("Scan again")), &QAction::triggered, this, [this, key] { ctx_.coordinator().rescan(key); });
-            if (v->fileSystem == "NTFS" && v->root.size() == 2)
+            if (shell::hasFastScan() && v->fileSystem == "NTFS" && v->root.size() == 2)
                 connect(m.addAction(Theme::instance().icon(Glyph::Lock), tr("Fast NTFS scan (administrator)")), &QAction::triggered, this, [this, key] { ctx_.coordinator().rescan(key, true); });
             m.addSeparator();
             connect(m.addAction(tr("Stop indexing this drive")), &QAction::triggered, this, [this, key] { ctx_.settings.indexing.disabledVolumes.push_back(key); ctx_.applySettings(); });
@@ -197,7 +198,7 @@ void Sidebar::menu(const QPoint& pos) {
             break;
         }
         case Favorite:
-            connect(m.addAction(tr("Open in Explorer")), &QAction::triggered, this, [value] { shell::open(value); });
+            connect(m.addAction(tr("Open in %1").arg(shell::fileManagerName())), &QAction::triggered, this, [value] { shell::open(value); });
             connect(m.addAction(tr("Remove from favorites")), &QAction::triggered, this, [this, value] { ctx_.settings.favorites.removeAll(value); ctx_.applySettings(); });
             break;
         case Saved: {

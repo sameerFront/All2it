@@ -1,15 +1,22 @@
 #include "content/content_store.h"
 
+#ifdef _WIN32
 // The SDK's SQLite header only compiles when targeting its newest version. Every function used here exists since Windows 10 1809.
 #undef NTDDI_VERSION
 #define NTDDI_VERSION 0x0A000010
 #include <windows.h>
 #include <winsqlite/winsqlite3.h>
+#else
+#include <sqlite3.h>
+
+#include <QChar>
+#endif
 
 #include <fstream>
 
 #include "common/log.h"
 #include "common/unicode.h"
+#include "platform/system.h"
 
 namespace a2 {
 namespace {
@@ -21,12 +28,16 @@ bool ideograph(char32_t c) { return (c >= 0x3040 && c <= 0x30FF) || (c >= 0x3400
 bool wordChar(char32_t c) {
     if (c < 0x80) return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
     if (c > 0xFFFF) return true;
+#ifndef _WIN32
+    return QChar::isLetterOrNumber(c) || QChar::isMark(c) || c == 0x0640;  // the last one is the Arabic tatweel
+#else
     const auto w = static_cast<wchar_t>(c);
     WORD t1 = 0, t3 = 0;
     GetStringTypeW(CT_CTYPE1, &w, 1, &t1);
     if (t1 & (C1_ALPHA | C1_DIGIT)) return true;
     GetStringTypeW(CT_CTYPE3, &w, 1, &t3);
     return (t3 & (C3_NONSPACING | C3_DIACRITIC | C3_VOWELMARK | C3_KASHIDA)) != 0;
+#endif
 }
 template <class F> int tokenize(const char* text, int n, F&& emit) {
     const char* const end = text + n;
@@ -96,7 +107,7 @@ ContentStore::~ContentStore() {
 }
 
 bool ContentStore::connect(std::string* error) {
-    const std::string name = toUtf8(file_.wstring());
+    const std::string name = sys::fromPath(file_);
     const auto fail = [&](sqlite3* db) {
         if (error) *error = db ? sqlite3_errmsg(db) : "out of memory";
         sqlite3_close(read_);
@@ -132,12 +143,12 @@ std::unique_ptr<ContentStore> ContentStore::open(const std::filesystem::path& fi
     std::filesystem::create_directories(file.parent_path(), ec);
     std::unique_ptr<ContentStore> s(new ContentStore(file));
     auto marker = file;
-    marker += L".rebuild";
+    marker += ".rebuild";
     const bool damaged = std::filesystem::remove(marker, ec);
     if (!damaged && s->connect(error)) return s;
     // The database only mirrors files on disk, so a damaged one is replaced and filled again.
     log::warn("content.rebuild");
-    for (const wchar_t* suffix : {L"", L"-wal", L"-shm"}) { auto p = file; p += suffix; std::filesystem::remove(p, ec); }
+    for (const char* suffix : {"", "-wal", "-shm"}) { auto p = file; p += suffix; std::filesystem::remove(p, ec); }
     if (s->connect(error)) return s;
     return nullptr;
 }
@@ -168,7 +179,7 @@ bool ContentStore::write(const std::vector<Document>& batch) {
         run(write_, "ROLLBACK");
         if (code == SQLITE_CORRUPT || code == SQLITE_NOTADB) {  // rebuilt at the next start
             auto marker = file_;
-            marker += L".rebuild";
+            marker += ".rebuild";
             std::ofstream(marker) << "1";
         }
     }
@@ -275,7 +286,7 @@ ContentStore::Stats ContentStore::stats() {
 
 std::uintmax_t ContentStore::fileBytes() const {
     std::uintmax_t n = 0;
-    for (const wchar_t* suffix : {L"", L"-wal"}) {
+    for (const char* suffix : {"", "-wal"}) {
         auto p = file_;
         p += suffix;
         std::error_code ec;

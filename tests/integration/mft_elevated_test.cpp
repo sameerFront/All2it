@@ -2,14 +2,14 @@
 #include <gtest/gtest.h>
 #include <unordered_map>
 #include "indexing/fast_scan.h"
-#include "platform/windows/volumes.h"
+#include "platform/volumes.h"
 #include "platform/windows/win_util.h"
 #include "test_util.h"
 using namespace a2;
 
 TEST(MftElevated, AgreesWithDirectoryScan) {
     if (!win::isElevated()) GTEST_SKIP() << "needs administrator rights";
-    const auto v = win::describeRoot("C:");
+    const auto v = sys::describeRoot("C:");
     ASSERT_TRUE(v);
     struct Info { std::uint64_t size; std::uint16_t attributes; };
     const auto run = [&](bool mft) {

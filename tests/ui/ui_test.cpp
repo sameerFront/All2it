@@ -1,7 +1,5 @@
 // Interface tests with Qt Test. Windows are shown with WA_DontShowOnScreen, so nothing appears on the desktop.
 // Set A2_SHOTS to a folder to also write screenshots of every state.
-#include <windows.h>
-
 #include <QApplication>
 #include <QClipboard>
 #include <QDir>
@@ -30,6 +28,8 @@
 #include "ui/settings_dialog.h"
 #include "ui/tools_window.h"
 
+using a2::test::kWindows;
+using a2::test::utf8;
 using namespace a2;
 using namespace a2::ui;
 using a2::test::TempDir;
@@ -51,7 +51,7 @@ class UiTest : public QObject {
         QDir().mkpath(dir);
         QVERIFY(w->grab().save(dir + '/' + name + ".png"));
     }
-    QString path(const wchar_t* p) const { return QString::fromStdWString((*files_ / p).wstring()); }
+    QString path(const wchar_t* p) const { return QString::fromStdString(utf8(*files_ / p)); }
     QStringList shown() const { QStringList r; auto& m = w_->view().results(); for (int i = 0; i < m.rowCount(); ++i) r << m.index(i, 0).data().toString(); return r; }
     bool search(const QString& t) {
         w_->setQuery(t);
@@ -132,7 +132,7 @@ private Q_SLOTS:
         QTest::keyClick(&w_->view(), Qt::Key_End, Qt::ShiftModifier);
         QCOMPARE(w_->view().selectedRows().size(), 2);
         w_->action("copyPath")->trigger();
-        QCOMPARE(QGuiApplication::clipboard()->text().split("\r\n").size(), 2);
+        QCOMPARE(QGuiApplication::clipboard()->text().split(kWindows ? "\r\n" : "\n").size(), 2);
         w_->action("copyFiles")->trigger();
         QCOMPARE(QGuiApplication::clipboard()->mimeData()->urls().size(), 2);
         w_->action("invert")->trigger();

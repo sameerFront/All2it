@@ -1,18 +1,24 @@
 #include "application/analysis.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <bcrypt.h>
+#else
+#include <QCryptographicHash>
+#endif
 
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <filesystem>
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
 
+#include "common/path.h"
 #include "common/unicode.h"
 #include "core/kinds.h"
-#include "platform/windows/win_util.h"
+#include "platform/system.h"
 
 namespace a2::analysis {
 namespace {
@@ -54,6 +60,16 @@ template <class F> void forEachIn(const FileIndex& ix, const std::string& scope,
     for (EntryRef e = 0; e < ix.slots(); ++e) if (ix.visible(e) && check(e)) f(e);
 }
 
+#ifndef _WIN32
+class Sha256 {
+public:
+    void add(const void* d, std::size_t n) { h_.addData(QByteArrayView(static_cast<const char*>(d), static_cast<qsizetype>(n))); }
+    std::string finish() { return h_.result().toStdString(); }
+
+private:
+    QCryptographicHash h_{QCryptographicHash::Sha256};
+};
+#else
 class Sha256 {
 public:
     Sha256() { BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &h_, nullptr, 0, nullptr, 0, 0); }
@@ -66,25 +82,23 @@ public:
 private:
     BCRYPT_HASH_HANDLE h_ = nullptr;
 };
+#endif
 
 // whole = false: only the first and last 64 KB. Empty on any error or when the size no longer matches.
 std::string hashFile(const std::string& path, std::uint64_t size, bool whole, Cancel cancel, const std::function<void(std::uint64_t)>& read) {
-    const win::UniqueHandle h(CreateFileW(win::extendedPath(toWide(path)).c_str(), GENERIC_READ, win::kShareAll, nullptr, OPEN_EXISTING, whole ? FILE_FLAG_SEQUENTIAL_SCAN : 0, nullptr));
-    LARGE_INTEGER now{};
-    if (!h || !GetFileSizeEx(h.get(), &now) || static_cast<std::uint64_t>(now.QuadPart) != size) return {};
+    sys::File f = sys::File::openRead(sys::toPath(path));
+    if (!f.isOpen() || f.size() != size) return {};
     Sha256 sha;
     static thread_local std::vector<char> buf(1u << 20);
     const auto part = [&](std::uint64_t at, std::uint64_t n) {
-        LARGE_INTEGER p{};
-        p.QuadPart = static_cast<LONGLONG>(at);
-        if (!SetFilePointerEx(h.get(), p, nullptr, FILE_BEGIN)) return false;
+        if (!f.seek(at)) return false;
         while (n) {
             if (cancel) return false;
-            DWORD got = 0;
-            if (!ReadFile(h.get(), buf.data(), static_cast<DWORD>(std::min<std::uint64_t>(n, buf.size())), &got, nullptr) || got == 0) return false;
-            sha.add(buf.data(), got);
-            n -= got;
-            if (read) read(got);
+            const auto got = f.read(buf.data(), static_cast<std::size_t>(std::min<std::uint64_t>(n, buf.size())));
+            if (got <= 0) return false;
+            sha.add(buf.data(), static_cast<std::size_t>(got));
+            n -= static_cast<std::uint64_t>(got);
+            if (read) read(static_cast<std::uint64_t>(got));
         }
         return true;
     };
@@ -183,21 +197,19 @@ std::vector<Item> emptyFolders(const FileIndex& ix, const std::string& scope, st
         });
     }
     std::vector<Item> out;
-    std::function<bool(const std::wstring&, int)> empty = [&](const std::wstring& dir, int depth) {
-        WIN32_FIND_DATAW fd;
-        const HANDLE h = FindFirstFileExW((dir + L"\\*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
-        if (h == INVALID_HANDLE_VALUE || depth > 64) { if (h != INVALID_HANDLE_VALUE) FindClose(h); return false; }  // not listable: say nothing about it
-        bool ok = true;
-        do {
-            const std::wstring_view n = fd.cFileName;
-            if (n == L"." || n == L"..") continue;
-            ok = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && empty(dir + L"\\" + fd.cFileName, depth + 1);
-        } while (ok && FindNextFileW(h, &fd));
-        FindClose(h);
-        return ok;
+    std::function<bool(const std::filesystem::path&, int)> empty = [&](const std::filesystem::path& dir, int depth) {
+        std::error_code ec;
+        std::filesystem::directory_iterator it(dir, ec), end;
+        if (ec || depth > 64) return false;  // not listable: say nothing about it
+        for (; it != end; it.increment(ec)) {
+            // Links and junctions have types of their own, so they count as content.
+            if (it->symlink_status(ec).type() != std::filesystem::file_type::directory || ec || !empty(it->path(), depth + 1)) return false;
+            if (ec) return false;
+        }
+        return !ec;
     };
     for (std::size_t i = 0; i < candidates.size() && out.size() < max && !cancel; ++i) {
-        if (empty(win::extendedPath(toWide(candidates[i].path)), 0)) out.push_back(std::move(candidates[i]));
+        if (empty(sys::toPath(candidates[i].path), 0)) out.push_back(std::move(candidates[i]));
         if (progress && i % 64 == 0) progress(static_cast<int>(i * 100 / candidates.size()), "Checking folders");
     }
     return out;
@@ -205,6 +217,11 @@ std::vector<Item> emptyFolders(const FileIndex& ix, const std::string& scope, st
 
 std::vector<Group> duplicates(const FileIndex& ix, const std::string& scope, std::uint64_t min, Cancel cancel, const Progress& progress) {
     struct File { Item item; std::uint8_t volume; std::uint64_t id; };
+    // Names of the same file take no extra space.
+    const auto dropHardLinks = [](std::vector<File>& files) {
+        std::sort(files.begin(), files.end(), [](const File& a, const File& b) { return std::tie(a.volume, a.id, a.item.path) < std::tie(b.volume, b.id, b.item.path); });
+        files.erase(std::unique(files.begin(), files.end(), [](const File& a, const File& b) { return a.volume == b.volume && a.id == b.id; }), files.end());
+    };
     std::vector<std::vector<File>> bySize;
     {
         const auto l = ix.read();
@@ -214,8 +231,7 @@ std::vector<Group> duplicates(const FileIndex& ix, const std::string& scope, std
         std::unordered_map<std::uint64_t, std::vector<File>> groups;
         forEachIn(ix, scope, [&](EntryRef e) { if (eligible(e) && count[ix.size(e)] > 1) groups[ix.size(e)].push_back({itemFor(ix, e), ix.volume(e), ix.id(e)}); });
         for (auto& [size, files] : groups) {
-            std::sort(files.begin(), files.end(), [](const File& a, const File& b) { return std::tie(a.volume, a.id, a.item.path) < std::tie(b.volume, b.id, b.item.path); });
-            files.erase(std::unique(files.begin(), files.end(), [](const File& a, const File& b) { return a.volume == b.volume && a.id == b.id; }), files.end());
+            dropHardLinks(files);
             if (files.size() > 1) bySize.push_back(std::move(files));
         }
     }
@@ -227,6 +243,13 @@ std::vector<Group> duplicates(const FileIndex& ix, const std::string& scope, std
         std::vector<std::vector<File>> out;
         for (auto& g : groups) {
             if (cancel) break;
+#ifndef _WIN32
+            if (whole) {  // the index identifies files by path here, so ask the disk which names belong together
+                for (auto& f : g) f.id = sys::resolvePath(f.item.path).record.id;
+                dropHardLinks(g);
+                if (g.size() < 2) continue;
+            }
+#endif
             std::map<std::string, std::vector<File>> same;
             for (auto& f : g) {
                 if (cancel) break;
@@ -250,7 +273,7 @@ std::vector<Group> duplicates(const FileIndex& ix, const std::string& scope, std
             r.wasted = g[0].item.size * (g.size() - 1);
             for (auto& f : g) r.items.push_back(std::move(f.item));
             std::sort(r.items.begin(), r.items.end(), [](const Item& a, const Item& b) { return a.modified < b.modified; });
-            r.title = r.items[0].path.substr(r.items[0].path.find_last_of('\\') + 1);
+            r.title = r.items[0].path.substr(r.items[0].path.find_last_of(kSep) + 1);
             out.push_back(std::move(r));
         }
     std::sort(out.begin(), out.end(), [](const Group& a, const Group& b) { return a.wasted > b.wasted; });
@@ -341,7 +364,7 @@ std::vector<Group> similarPictures(const FileIndex& ix, const std::string& scope
     for (auto& [k, g] : groups) {
         if (g.items.size() < 2) continue;
         std::sort(g.items.begin(), g.items.end(), [](const Item& a, const Item& b) { return a.size > b.size; });
-        g.title = g.items[0].path.substr(g.items[0].path.find_last_of('\\') + 1);
+        g.title = g.items[0].path.substr(g.items[0].path.find_last_of(kSep) + 1);
         out.push_back(std::move(g));
     }
     return out;

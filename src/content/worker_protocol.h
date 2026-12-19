@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-// Messages between the application and All2itWorker.exe over the worker's stdin/stdout. Little-endian, fixed headers.
+// Messages between the application and All2itWorker over the worker's stdin/stdout. Little-endian, fixed headers.
 namespace a2::worker {
 
 enum class Task : std::uint32_t { ExtractText = 1, RenderImage = 2 };
@@ -36,5 +36,6 @@ struct Response {
     std::uint32_t truncated = 0;
     std::uint32_t width = 0, height = 0;
     std::uint32_t pages = 0;
+    std::uint32_t sandboxed = 0;  // Linux and macOS: the worker restricted itself successfully
 };
 }  // namespace a2::worker

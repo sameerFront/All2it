@@ -5,6 +5,8 @@
 #include <QTextBlock>
 #include <QVBoxLayout>
 
+#include "platform/system.h"
+#include "common/path.h"
 #include "common/unicode.h"
 #include "content/worker_process.h"
 #include "core/kinds.h"
@@ -36,7 +38,7 @@ quint64 PreviewLoader::load(Request r) {
 void PreviewLoader::cancel() { std::lock_guard l(m_); next_.reset(); abort_ = true; }
 
 void PreviewLoader::loop() {
-    SetThreadDescription(GetCurrentThread(), L"a2 preview");
+    sys::setThreadName("a2 preview");
     std::unique_ptr<WorkerProcess> worker;
     for (;;) {
         std::unique_ptr<Request> r;
@@ -181,7 +183,7 @@ void PreviewPanel::show(const Row* r, const ResponsePtr& response) {
     title_->setText(row_.name);
     subtitle_->setText(row_.isFolder() ? row_.typeName : row_.typeName + "  ·  " + formatSize(row_.size));
     const auto line = [](const QString& k, const QString& v) { return v.isEmpty() ? QString() : QStringLiteral("<tr><td style='padding:2px 12px 2px 0; color:%1'>%2</td><td style='padding:2px 0'>%3</td></tr>").arg(Theme::t().muted.name(), k, v.toHtmlEscaped()); };
-    facts_->setText("<table>" + line(tr("Folder"), QString(row_.folder).replace('\\', QStringLiteral("\\\u200B"))) + line(tr("Modified"), formatDate(row_.modified)) + line(tr("Created"), formatDate(row_.created)) + "</table>");
+    facts_->setText("<table>" + line(tr("Folder"), QString(row_.folder).replace(QLatin1Char(kSep), QString(QLatin1Char(kSep)) + QChar(0x200B))) + line(tr("Modified"), formatDate(row_.modified)) + line(tr("Created"), formatDate(row_.created)) + "</table>");
     message_->setText(row_.isFolder() ? tr("Folder") : row_.offline ? tr("This drive is not connected, so the file cannot be shown.") : QString());
     if (!row_.isFolder() && !row_.offline) delay_.start(120);  // moving quickly through results starts nothing
 }

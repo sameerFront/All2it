@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "common/path.h"
 #include "common/types.h"
 #include "common/unicode.h"
 #include "core/search.h"
@@ -10,8 +11,8 @@ namespace a2 {
 
 ExclusionRules::ExclusionRules(const Config& c) : hidden_(c.skipHidden), system_(c.skipSystem) {
     for (std::string f : c.folders) {
-        std::replace(f.begin(), f.end(), '/', '\\');
-        while (f.size() > 1 && f.back() == '\\') f.pop_back();
+        if constexpr (kSep == '\\') std::replace(f.begin(), f.end(), '/', kSep);
+        while (f.size() > 1 && f.back() == kSep) f.pop_back();
         if (!f.empty()) folders_.insert(foldText(f));
     }
     for (const auto& e : c.extensions) {
@@ -34,7 +35,7 @@ bool ExclusionRules::excludes(std::string_view parentPath, std::string_view name
         return dot != std::string::npos && extensions_.contains(low.substr(dot + 1));
     }
     if (folders_.empty()) return false;
-    return folders_.contains(foldText(std::string(parentPath) + "\\" + std::string(name)));
+    return folders_.contains(foldText(joinPath(parentPath, name)));
 }
 
 }  // namespace a2

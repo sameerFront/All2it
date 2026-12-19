@@ -13,6 +13,7 @@
 #include "common/unicode.h"
 #include "ui/format.h"
 #include "ui/results_view.h"
+#include "platform/shell.h"
 #include "ui/theme.h"
 
 namespace a2::ui {
@@ -118,14 +119,13 @@ void QuickWindow::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
 }
 
-// Two short searches per keystroke: Start menu shortcuts first, then everything.
+// Two short searches per keystroke: installed programs first, then everything.
 void QuickWindow::search() {
     text_ = edit_->text().trimmed();
     if (text_.isEmpty()) { ctx_.quickSearch().cancel(); apps_.clear(); files_.clear(); render(); return; }
     appStage_ = true;
     SearchRequest r;
-    QString plain = text_;
-    r.text = '"' + plain.remove('"').toStdString() + "\" ext:lnk path:\"Start Menu\\Programs\"";
+    r.text = shell::appQuery(text_).toStdString();
     ctx_.quickSearch().submit(r);
 }
 
@@ -140,8 +140,8 @@ QVector<QuickWindow::Hit> QuickWindow::collect(const ResponsePtr& r, int max, bo
         if (!ix.alive(e) || ix.volumeInfo(ix.volume(e)).state == VolumeState::Offline) continue;
         Hit h{text(ix.name(e)), text(ix.parentPath(e)), text(ix.path(e)), text(ix.extensionText(ix.extension(e))), ix.isDirectory(e), apps};
         if (apps) {
-            h.name.chop(4);  // ".lnk"
-            if (h.name.contains("uninstall", Qt::CaseInsensitive)) continue;
+            h.name = shell::appName(h.path, h.name);
+            if (h.name.isEmpty()) continue;
             if (std::any_of(out.begin(), out.end(), [&](const Hit& x) { return x.name == h.name; })) continue;
         }
         out.append(h);

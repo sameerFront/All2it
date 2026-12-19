@@ -6,6 +6,7 @@
 #include <ctime>
 #include <optional>
 
+#include "common/path.h"
 #include "common/unicode.h"
 #include "core/regex.h"
 
@@ -301,7 +302,7 @@ private:
     }
     QueryPtr pathTerm(std::string raw, bool cs) {
         if (raw.empty()) return nullptr;
-        std::replace(raw.begin(), raw.end(), '/', '\\');
+        std::replace_if(raw.begin(), raw.end(), isSeparator, kSep);
         auto n = node(Type::Path);
         n->caseSensitive = cs;
         n->text = cs ? raw : foldText(raw);
@@ -331,7 +332,7 @@ private:
     QueryPtr plain(const Token& t) {
         if (o_.contentMode) return contentTerm(t);
         const bool cs = o_.caseSensitive;
-        const bool separators = t.text.find('\\') != std::string::npos || (!t.quoted && t.text.find('/') != std::string::npos);
+        const bool separators = t.text.find('\\') != std::string::npos || ((!t.quoted || kSep == '/') && t.text.find('/') != std::string::npos);
         if (separators || o_.matchPath) return pathTerm(t.text, cs);
         return hasWildcard(t) ? wildcardTerm(t.text, cs) : nameTerm(t.text, cs);
     }
@@ -354,9 +355,9 @@ private:
         if (f == "in" || f == "folder" || f == "under" || f == "drive") {
             auto n = node(Type::Under);
             n->text = v.text;
-            std::replace(n->text.begin(), n->text.end(), '/', '\\');
-            if (n->text.size() == 1) n->text += ':';
-            while (n->text.size() > 1 && n->text.back() == '\\') n->text.pop_back();
+            std::replace_if(n->text.begin(), n->text.end(), isSeparator, kSep);
+            if (kSep == '\\' && n->text.size() == 1) n->text += ':';
+            while (n->text.size() > 1 && n->text.back() == kSep) n->text.pop_back();
             return n;
         }
         if (f == "ext") return extTerm(v, bad);

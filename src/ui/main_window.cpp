@@ -1,5 +1,6 @@
 #include "ui/main_window.h"
 
+#include <QSystemTrayIcon>
 #include <QAction>
 #include <QCloseEvent>
 #include <QHBoxLayout>
@@ -11,7 +12,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
-#include "platform/windows/shell.h"
+#include "platform/shell.h"
 #include "ui/filter_bar.h"
 #include "ui/format.h"
 #include "ui/preview_panel.h"
@@ -393,7 +394,7 @@ void MainWindow::updateState() {
     time_->setText(response ? formatDuration(lastMs_) : QString());
 
     if (content && !ctx_.settings.content.enabled) {
-        showEmpty(Glyph::Document, tr("Content search is off"), tr("All2it can search inside your documents. It reads only the folders you choose, and the text stays on this PC."),
+        showEmpty(Glyph::Document, tr("Content search is off"), tr("All2it can search inside your documents. It reads only the folders you choose, and the text stays on this %1.").arg(shell::computerName()),
                   tr("Set up content search…"), [this] { openSettings("content"); });
         return;
     }
@@ -537,7 +538,9 @@ void MainWindow::prepareToQuit() {
 void MainWindow::closeEvent(QCloseEvent* e) {
     if (quitting_) { e->accept(); return; }
     e->ignore();
-    if (!ctx_.settings.closeToTray) { Q_EMIT quitRequested(); return; }
+    // Some desktops have no notification area; a hidden window could not be found again there.
+    const bool tray = QSystemTrayIcon::isSystemTrayAvailable() || QGuiApplication::platformName() == "offscreen";
+    if (!ctx_.settings.closeToTray || !tray) { Q_EMIT quitRequested(); return; }
     hide();
     if (!std::exchange(trayHintShown_, true)) Q_EMIT hiddenToTray();
 }

@@ -1,5 +1,6 @@
-#include "platform/windows/shell.h"
+#include "platform/shell.h"
 
+#include <windows.h>
 #include <commctrl.h>
 #include <commoncontrols.h>
 #include <dwmapi.h>
@@ -13,6 +14,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
+#include <QWidget>
 
 #include "platform/windows/win_util.h"
 
@@ -50,7 +52,7 @@ QString open(const QString& path) {
     return message(e);
 }
 
-QString revealInExplorer(const QStringList& paths) {
+QString revealInFolder(const QStringList& paths) {
     QHash<QString, QStringList> byFolder;
     for (const auto& p : paths) byFolder[QFileInfo(p).path()] << p;
     QString error;
@@ -69,7 +71,10 @@ QString revealInExplorer(const QStringList& paths) {
     return error;
 }
 
-QString showProperties(const QStringList& paths, HWND owner) {
+static HWND handle(QWidget* w) { return w ? reinterpret_cast<HWND>(w->winId()) : nullptr; }
+
+QString showProperties(const QStringList& paths, QWidget* window) {
+    const HWND owner = handle(window);
     if (paths.size() == 1) return SHObjectProperties(owner, SHOP_FILEPATH, native(paths[0]).c_str(), nullptr) ? QString() : message(GetLastError());
     PidlList items;
     for (const auto& p : paths) if (const HRESULT hr = items.add(p); FAILED(hr)) return hresultMessage(hr);
@@ -81,7 +86,8 @@ QString showProperties(const QStringList& paths, HWND owner) {
     return SUCCEEDED(hr) ? QString() : hresultMessage(hr);
 }
 
-QString openWith(const QString& path, HWND owner) {
+QString openWith(const QString& path, QWidget* window) {
+    const HWND owner = handle(window);
     const std::wstring p = native(path);
     const OPENASINFO i{p.c_str(), nullptr, OAIF_EXEC | OAIF_ALLOW_REGISTRATION};
     const HRESULT hr = SHOpenWithDialog(owner, &i);
@@ -104,11 +110,6 @@ QImage typeIcon(const QString& ext, bool folder, int pixels) {
     if (!SHGetFileInfoW(name.c_str(), folder ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL, &i, sizeof i, SHGFI_USEFILEATTRIBUTES | SHGFI_SYSICONINDEX)) return {};
     return fromSystemList(i.iIcon, pixels);
 }
-QImage driveIcon(const QString& root, int pixels) {
-    SHFILEINFOW i{};
-    if (!SHGetFileInfoW(native(root + "\\").c_str(), 0, &i, sizeof i, SHGFI_SYSICONINDEX)) return {};
-    return fromSystemList(i.iIcon, pixels);
-}
 QString typeName(const QString& ext, bool folder) {
     SHFILEINFOW i{};
     const std::wstring name = folder ? L"folder" : ext.isEmpty() ? L"file" : L"file." + ext.toStdWString();
@@ -116,8 +117,18 @@ QString typeName(const QString& ext, bool folder) {
     return QString::fromWCharArray(i.szTypeName);
 }
 
+QString trashName() { return QObject::tr("Recycle Bin"); }
+QString fileManagerName() { return QStringLiteral("Explorer"); }
+QString computerName() { return QStringLiteral("PC"); }
+bool hasFastScan() { return true; }
+bool hasOcr() { return true; }
+
+// Start menu entries are shortcut files, so the index already knows them.
+QString appQuery(QString words) { return '"' + words.remove('"') + "\" ext:lnk path:\"Start Menu\\Programs\""; }
+QString appName(const QString&, const QString& fileName) { return fileName.contains("uninstall", Qt::CaseInsensitive) ? QString() : fileName.chopped(4); }
+
 static constexpr const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-bool setStartWithWindows(bool on) {
+bool setStartAtLogin(bool on) {
     if (!on) {
         const LSTATUS r = RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, L"All2it");
         return r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND;
@@ -125,14 +136,16 @@ bool setStartWithWindows(bool on) {
     const std::wstring cmd = L"\"" + native(QCoreApplication::applicationFilePath()) + L"\" --background";
     return RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, L"All2it", REG_SZ, cmd.c_str(), static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }
-bool startsWithWindows() { return RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"All2it", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS; }
+bool startsAtLogin() { return RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"All2it", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS; }
 
 bool systemUsesDarkTheme() {
     DWORD light = 1, n = sizeof light;
     RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &n);
     return light == 0;
 }
-void applyWindowTheme(HWND w, bool dark, COLORREF caption, COLORREF text) {
+void applyWindowTheme(QWidget* window, bool dark, const QColor& background, const QColor& foreground) {
+    const HWND w = handle(window);
+    const COLORREF caption = RGB(background.red(), background.green(), background.blue()), text = RGB(foreground.red(), foreground.green(), foreground.blue());
     const BOOL d = dark;
     DwmSetWindowAttribute(w, DWMWA_USE_IMMERSIVE_DARK_MODE, &d, sizeof d);
     DwmSetWindowAttribute(w, DWMWA_CAPTION_COLOR, &caption, sizeof caption);  // Windows 11; Windows 10 ignores it

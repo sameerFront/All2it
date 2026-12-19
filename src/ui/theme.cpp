@@ -10,7 +10,7 @@
 #include <QStyleHints>
 #include <QWidget>
 
-#include "platform/windows/shell.h"
+#include "platform/shell.h"
 
 static void loadResources() { Q_INIT_RESOURCE(all2it); }  // resources of a static library are not registered by themselves
 
@@ -56,12 +56,13 @@ void Theme::install(QApplication& app) {
     app_ = &app;
     loadResources();
     const QStringList families = QFontDatabase::families();
-    glyphFont_ = families.contains("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
-    textFont_ = families.contains("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
+    for (const char* f : {"Segoe Fluent Icons", "Segoe MDL2 Assets"}) if (glyphFont_.isEmpty() && families.contains(f)) glyphFont_ = f;  // Windows only
     app.setStyle(QStyleFactory::create("Fusion"));
+#ifdef _WIN32
     QFont f = app.font();
-    f.setFamilies({textFont_, "Segoe UI"});
+    f.setFamilies({families.contains("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI", "Segoe UI"});
     app.setFont(f);  // keeps the system size, so the Windows text-size setting is respected
+#endif
     connect(app.styleHints(), &QStyleHints::colorSchemeChanged, this, [this] { if (mode_ == Mode::System) apply(); });
     apply();
 }
@@ -85,6 +86,7 @@ QPixmap Theme::glyph(Glyph g, int size, const QColor& color, qreal dpr) const {
     pm.setDevicePixelRatio(dpr);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
+    if (glyphFont_.isEmpty()) { drawGlyph(p, g, size, color); return pm; }
     p.setRenderHint(QPainter::TextAntialiasing);
     QFont f(glyphFont_);
     f.setPixelSize(size);
@@ -103,8 +105,7 @@ void Theme::mark(QWidget* b, const char* role) {
 }
 
 void Theme::decorate(QWidget* w) const {
-    const auto ref = [](const QColor& c) { return RGB(c.red(), c.green(), c.blue()); };
-    shell::applyWindowTheme(reinterpret_cast<HWND>(w->winId()), t_.dark, ref(t_.window), ref(t_.text));
+    shell::applyWindowTheme(w, t_.dark, t_.window, t_.text);
 }
 
 void Theme::apply() {

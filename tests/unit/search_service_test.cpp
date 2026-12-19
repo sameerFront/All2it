@@ -36,7 +36,7 @@ TEST(SearchService, ScopeHiddenAndContent) {
     t.file(1, "a outside");
     SearchService s(t.ix, [](auto) {});
     s.setContentLookup([&](const QueryNode& n, const std::atomic<bool>&) { EXPECT_EQ(n.text, "hello"); return std::vector<SearchService::FileKey>{{t.vol, f}, {t.vol, 123456}}; });
-    SearchRequest r; r.text = "a"; r.scope = "C:\\in"; r.hideHidden = true;
+    SearchRequest r; r.text = "a"; r.scope = P("C:\\in"); r.hideHidden = true;
     EXPECT_EQ(s.runNow(r).result.refs.size(), 1u);
     r.text = "content:hello a";
     EXPECT_EQ(s.runNow(r).result.refs.size(), 1u);

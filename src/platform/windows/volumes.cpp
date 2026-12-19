@@ -1,11 +1,14 @@
-#include "platform/windows/volumes.h"
+#include "platform/volumes.h"
 
 #include "common/unicode.h"
 #include "platform/windows/win_util.h"
 
-namespace a2::win {
+namespace a2::sys {
 
-unsigned long logicalDriveMask() { return GetLogicalDrives(); }
+using namespace win;
+
+std::uint64_t mountSignature() { return GetLogicalDrives(); }
+bool isVolumeRoot(const std::string&, const std::string& root) { return root.size() == 2 && root[1] == ':'; }
 
 std::optional<Volume> describeRoot(const std::string& given) {
     Volume v;
@@ -34,6 +37,7 @@ std::optional<Volume> describeRoot(const std::string& given) {
     char serial[16];
     snprintf(serial, sizeof serial, "%08lX", bi.dwVolumeSerialNumber);
     v.key = (guid[0] ? toUtf8(guid) : toUtf8(mount)) + "|" + serial;
+    v.whole = isDrive;
     if (!isDrive) v.key += "|" + foldText(v.root);
     v.label = isDrive ? toUtf8(label) : v.root.substr(v.root.find_last_of('\\') + 1);
 
@@ -57,7 +61,7 @@ std::vector<Volume> enumerateVolumes() {
             Volume v;
             v.root = root;
             v.key = "net|" + root;
-            v.network = true;
+            v.network = v.whole = true;
             out.push_back(std::move(v));
             continue;
         }
@@ -67,4 +71,4 @@ std::vector<Volume> enumerateVolumes() {
     return out;
 }
 
-}  // namespace a2::win
+}  // namespace a2::sys

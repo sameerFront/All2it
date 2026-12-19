@@ -12,6 +12,7 @@
 #include <QPushButton>
 #include <QStyle>
 
+#include "common/path.h"
 #include "core/query.h"
 #include "ui/theme.h"
 
@@ -189,7 +190,7 @@ AdvancedFiltersDialog::AdvancedFiltersDialog(const FilterState& s, QWidget* pare
     size_ = line(tr("&Size"), s.size, tr(">100MB, or 1MB..5MB"));
     modified_ = line(tr("&Modified"), s.modified, tr("today, 7d, 2024-05, or 2024-01..2024-06"));
     created_ = line(tr("&Created"), s.created, tr("same forms as Modified"));
-    location_ = line(tr("&Location"), s.location, tr("D:\\Projects"));
+    location_ = line(tr("&Location"), s.location, kSep == '\\' ? QStringLiteral("D:\\Projects") : QDir::homePath() + "/Projects");
     outer->addLayout(f);
     auto* grid = new QFormLayout;
     grid->setHorizontalSpacing(space::l);

@@ -1,11 +1,10 @@
 #include "content/content_indexer.h"
 
-#include <windows.h>
-
 #include <unordered_set>
 
 #include "common/log.h"
 #include "content/worker_process.h"
+#include "platform/system.h"
 
 namespace a2 {
 using Clock = std::chrono::steady_clock;
@@ -103,8 +102,8 @@ std::vector<ContentIndexer::Failure> ContentIndexer::failures(std::size_t max) c
 // ---------------------------------------------------------------- planning
 
 void ContentIndexer::planner() {
-    SetThreadDescription(GetCurrentThread(), L"a2 content planner");
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    sys::setThreadName("a2 planner");
+    sys::lowerThreadPriority();
     auto next = Clock::now() + 1s;
     while (true) {
         bool doPlan = false, doClear = false;
@@ -189,8 +188,8 @@ void ContentIndexer::plan() {
 // ---------------------------------------------------------------- extraction
 
 void ContentIndexer::workerLoop(unsigned number) {
-    SetThreadDescription(GetCurrentThread(), L"a2 content worker");
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    sys::setThreadName("a2 content");
+    sys::lowerThreadPriority();
     std::unique_ptr<WorkerProcess> process;
     WorkerProcess::Limits limits;
     for (;;) {

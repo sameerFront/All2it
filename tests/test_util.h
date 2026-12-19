@@ -1,33 +1,48 @@
 #pragma once
-#include <windows.h>
-
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <random>
 #include <set>
 #include <string>
 #include <thread>
 
 #include "common/thread_pool.h"
 #include "common/unicode.h"
+#include "common/path.h"
 #include "core/search.h"
+#include "platform/system.h"
 
 namespace a2::test {
+
+// Expected paths are written the Windows way; this gives the form of the system the test runs on.
+inline std::string P(std::string s) { for (char& c : s) if (c == '\\') c = kSep; return s; }
+inline std::string utf8(const std::filesystem::path& p) { return sys::fromPath(p); }
+#ifdef _WIN32
+inline constexpr bool kWindows = true;
+#else
+inline constexpr bool kWindows = false;
+#endif
 
 // Fresh directory under the system temp folder, removed at the end of the test.
 class TempDir {
 public:
     TempDir() {
         static int n = 0;
-        path_ = std::filesystem::temp_directory_path() / (L"a2test_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(n++) + L"_" + std::to_wstring(GetTickCount64()));
+        path_ = std::filesystem::temp_directory_path() / ("a2test_" + std::to_string(std::random_device{}()) + "_" + std::to_string(n++));
         std::filesystem::create_directories(path_);
         path_ = std::filesystem::canonical(path_);
     }
     ~TempDir() { std::error_code ec; std::filesystem::remove_all(path_, ec); }
     const std::filesystem::path& path() const { return path_; }
-    std::filesystem::path operator/(const std::wstring& s) const { return path_ / s; }
-    std::string utf8() const { return toUtf8(path_.wstring()); }
+    std::filesystem::path operator/(std::wstring s) const {  // "a\\b" is a path on every system
+#ifndef _WIN32
+        for (wchar_t& c : s) if (c == L'\\') c = L'/';
+#endif
+        return path_ / s;
+    }
+    std::string utf8() const { return sys::fromPath(path_); }
 
 private:
     std::filesystem::path path_;
@@ -37,6 +52,9 @@ inline void writeFile(const std::filesystem::path& p, std::string_view text = "x
     std::filesystem::create_directories(p.parent_path());
     std::ofstream(p, std::ios::binary) << text;
 }
+
+// Takes away or gives back the right to list a folder.
+bool setListable(const std::filesystem::path& folder, bool allowed);
 
 inline bool eventually(const std::function<bool()>& f, std::chrono::milliseconds limit = std::chrono::seconds(15)) {
     const auto end = std::chrono::steady_clock::now() + limit;

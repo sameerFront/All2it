@@ -133,7 +133,11 @@ DataLocation DataLocation::detect(const QString& overrideDir) {
         QTemporaryFile probe(dir + "/probeXXXXXX");
         return probe.open();
     };
+#ifdef _WIN32
     const QString normal = QDir::fromNativeSeparators(qEnvironmentVariable("LOCALAPPDATA")) + "/All2it";
+#else
+    const QString normal = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/all2it";  // ~/.local/share or ~/Library/Application Support
+#endif
     if (!overrideDir.isEmpty()) {
         l.dir = QDir(overrideDir).absolutePath();
         QDir().mkpath(l.dir);

@@ -12,15 +12,15 @@ TEST(FileIndex, PathsMetadataAndLookup) {
     const auto docs = t.dir(1, "Docs"), f = t.file(docs, "Plan.PDF", 5'000'000'000ULL, 42);
     const auto l = t.ix.read();
     const EntryRef e = t.ix.findAll(t.vol, f).at(0);
-    EXPECT_EQ(t.ix.path(e), "C:\\Docs\\Plan.PDF");
-    EXPECT_EQ(t.ix.parentPath(e), "C:\\Docs");
-    EXPECT_EQ(t.ix.path(t.ix.findDirectory(t.vol, 1)), "C:\\");
+    EXPECT_EQ(t.ix.path(e), P("C:\\Docs\\Plan.PDF"));
+    EXPECT_EQ(t.ix.parentPath(e), P("C:\\Docs"));
+    EXPECT_EQ(t.ix.path(t.ix.findDirectory(t.vol, 1)), P("C:\\"));
     EXPECT_EQ(t.ix.size(e), 5'000'000'000ULL);
     EXPECT_EQ(t.ix.modified(e), 42u);
     EXPECT_EQ(t.ix.extensionText(t.ix.extension(e)), "pdf");
-    EXPECT_EQ(t.ix.findPath("c:\\docs\\plan.pdf"), e);
-    EXPECT_EQ(t.ix.findPath("C:\\Docs\\"), t.ix.findDirectory(t.vol, docs));
-    EXPECT_EQ(t.ix.findPath("C:\\nope"), kNoEntry);
+    EXPECT_EQ(t.ix.findPath(P("c:\\docs\\plan.pdf")), e);
+    EXPECT_EQ(t.ix.findPath(P("C:\\Docs\\")), t.ix.findDirectory(t.vol, docs));
+    EXPECT_EQ(t.ix.findPath(P("C:\\nope")), kNoEntry);
     EXPECT_EQ(t.ix.liveCount(), 3u);
 }
 TEST(FileIndex, RenameKeepsDirectoryChildren) {
@@ -30,7 +30,7 @@ TEST(FileIndex, RenameKeepsDirectoryChildren) {
     r.id = d; r.parentId = 1; r.name = "new"; r.attributes = attr::Directory;
     t.ix.write().upsert(t.vol, r);
     const auto l = t.ix.read();
-    EXPECT_EQ(t.ix.path(t.ix.findAll(t.vol, f).at(0)), "C:\\new\\x.txt");
+    EXPECT_EQ(t.ix.path(t.ix.findAll(t.vol, f).at(0)), P("C:\\new\\x.txt"));
 }
 TEST(FileIndex, HardLinksAndSoleLinks) {
     Tree t;
@@ -43,7 +43,7 @@ TEST(FileIndex, HardLinksAndSoleLinks) {
     t.ix.write().upsert(t.vol, r, FileIndex::Links::Sole);
     const auto l = t.ix.read();
     ASSERT_EQ(t.ix.findAll(t.vol, f).size(), 1u);
-    EXPECT_EQ(t.ix.path(t.ix.findAll(t.vol, f)[0]), "C:\\b\\three.dll");
+    EXPECT_EQ(t.ix.path(t.ix.findAll(t.vol, f)[0]), P("C:\\b\\three.dll"));
 }
 TEST(FileIndex, RemovingDirectoryTakesSubtree) {
     Tree t;
@@ -63,7 +63,7 @@ TEST(FileIndex, ChildBeforeParent) {
     EXPECT_EQ(t.ix.liveCount(), 2u);  // the placeholder is not counted or shown
     t.ix.write().upsert(t.vol, d);
     const auto l = t.ix.read();
-    EXPECT_EQ(t.ix.path(t.ix.findAll(t.vol, 900).at(0)), "C:\\late\\early.txt");
+    EXPECT_EQ(t.ix.path(t.ix.findAll(t.vol, 900).at(0)), P("C:\\late\\early.txt"));
     EXPECT_EQ(t.ix.liveCount(), 3u);
 }
 TEST(FileIndex, NaturalOrder) {
@@ -139,5 +139,5 @@ TEST(FileIndex, FolderNeverEndsUpInsideItself) {
     t.ix.write().upsert(t.vol, r);
     EXPECT_EQ(nameSet(t.ix, "path:a\\b\\c\\f"), Set{"f"});
     const auto l = t.ix.read();
-    EXPECT_EQ(t.ix.path(t.ix.findDirectory(t.vol, a)), "C:\\a");
+    EXPECT_EQ(t.ix.path(t.ix.findDirectory(t.vol, a)), P("C:\\a"));
 }

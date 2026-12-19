@@ -14,7 +14,7 @@ protected:
         c->start();
         ASSERT_TRUE(eventually([&] { const auto s = c->status(); return !s.volumes.empty() && s.volumes[0].state == VolumeState::Ready; }));
     }
-    std::string in(const wchar_t* p) const { return toUtf8((d / p).wstring()); }
+    std::string in(const wchar_t* p) const { return utf8((d / p).wstring()); }
     ~Analysis() override { if (c) c->stop(false); }
     TempDir d, store;
     FileIndex ix;
@@ -40,10 +40,10 @@ TEST_F(Analysis, EmptyFoldersSkipLockedOnes) {
     std::filesystem::create_directories(d / L"empty" / L"nested" / L"deep");
     writeFile(d / L"full" / L"f");
     writeFile(d / L"locked" / L"hidden file");
-    ASSERT_EQ(_wsystem((L"icacls \"" + (d / L"locked").wstring() + L"\" /deny *S-1-1-0:(RD) >nul").c_str()), 0);
+    ASSERT_TRUE(setListable(d / L"locked", false));
     index();
     const auto e = analysis::emptyFolders(ix, "", 100, never, {});
-    _wsystem((L"icacls \"" + (d / L"locked").wstring() + L"\" /remove:d *S-1-1-0 >nul").c_str());
+    setListable(d / L"locked", true);
     ASSERT_EQ(e.size(), 1u);
     EXPECT_EQ(e[0].path, in(L"empty"));
 }

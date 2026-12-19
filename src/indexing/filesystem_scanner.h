@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include "indexing/exclusions.h"
@@ -14,6 +15,7 @@ struct ScanOptions {
     const ExclusionRules* exclusions = nullptr;
     const std::atomic<bool>* cancel = nullptr;
     std::atomic<std::uint64_t>* progress = nullptr;  // entries seen so far
+    std::function<void(const std::string& path, std::uint64_t id)> onDirectory;  // called from scan threads before a directory is listed
 };
 struct ScanStats {
     std::uint64_t files = 0, directories = 0;

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 
+#include "common/path.h"
 #include "common/unicode.h"
 #include "ui/format.h"
 #include "ui/theme.h"
@@ -78,7 +79,7 @@ void ResultsDelegate::paint(QPainter* p, const QStyleOptionViewItem& o, const QM
             text.setRight(text.right() - 18);
         }
         auto needles = response->query->highlightNames;
-        for (const auto& h : response->query->highlightPaths) if (h.find('\\') == std::string::npos) needles.push_back(h);
+        for (const auto& h : response->query->highlightPaths) if (h.find(kSep) == std::string::npos) needles.push_back(h);
         drawMarked(p, text, r->name, matchSpans(r->name, needles, response->query->regexes, response->request.parse.caseSensitive), o.font, dim ? t.muted : t.text, false);
     } else if (i.column() == ResultsModel::Path) {
         drawMarked(p, cell, r->folder, matchSpans(r->folder, response->query->highlightPaths), o.font, t.muted, true);

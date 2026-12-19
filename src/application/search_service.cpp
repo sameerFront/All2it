@@ -1,11 +1,9 @@
 #include "application/search_service.h"
 
-#include <windows.h>
-
 #include <unordered_map>
 
 #include "common/log.h"
-#include "platform/windows/win_util.h"
+#include "platform/system.h"
 
 namespace a2 {
 namespace {
@@ -53,9 +51,9 @@ void SearchService::cancel() {
 }
 
 void SearchService::loop() {
-    SetThreadDescription(GetCurrentThread(), L"a2 search");
-    win::keepThreadFast();
-    runner_.run(runner_.width() * 4, [](std::size_t, unsigned) { win::keepThreadFast(); Sleep(1); });  // reaches every pool thread
+    sys::setThreadName("a2 search");
+    sys::keepThreadFast();
+    runner_.run(runner_.width() * 4, [](std::size_t, unsigned) { sys::keepThreadFast(); std::this_thread::sleep_for(std::chrono::milliseconds(1)); });  // reaches every pool thread
     for (;;) {
         std::unique_ptr<SearchRequest> r;
         std::uint64_t ticket;

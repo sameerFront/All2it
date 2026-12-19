@@ -5,6 +5,7 @@
 #include <QPixmap>
 #include <QSet>
 
+#include "common/path.h"
 #include "ui/app_context.h"
 
 namespace a2::ui {
@@ -17,7 +18,7 @@ struct Row {
     quint8 volume = 0;
     bool offline = false;
     bool isFolder() const { return attributes & attr::Directory; }
-    QString path() const { return folder.isEmpty() ? name : folder.endsWith('\\') ? folder + name : folder + '\\' + name; }
+    QString path() const { return folder.isEmpty() ? name : folder.endsWith(QLatin1Char(kSep)) ? folder + name : folder + QLatin1Char(kSep) + name; }
 };
 
 // Table over the references of a search result. A row's text is fetched from the index only when it is painted or

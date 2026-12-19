@@ -16,8 +16,9 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include "common/path.h"
 #include "content/worker_process.h"
-#include "platform/windows/shell.h"
+#include "platform/shell.h"
 #include "ui/format.h"
 #include "ui/theme.h"
 
@@ -119,7 +120,7 @@ ToolsWindow::ToolsWindow(AppContext& ctx, QWidget* parent) : QWidget(parent, Qt:
     summary_ = new QLabel(page);
     summary_->setObjectName("muted");
     folder_ = new QPushButton(tr("Show in folder"), page);
-    delete_ = new QPushButton(tr("Move to Recycle Bin…"), page);
+    delete_ = new QPushButton(tr("Move to %1…").arg(shell::trashName()), page);
     bottom->addWidget(summary_, 1);
     bottom->addWidget(folder_);
     bottom->addWidget(delete_);
@@ -133,7 +134,7 @@ ToolsWindow::ToolsWindow(AppContext& ctx, QWidget* parent) : QWidget(parent, Qt:
     });
     connect(up_, &QPushButton::clicked, this, [this] {
         const QString s = scope_->text();
-        const auto cut = s.lastIndexOf('\\');
+        const auto cut = s.lastIndexOf(QLatin1Char(kSep));
         scope_->setText(cut > 0 ? s.left(cut) : QString());
         run();
     });
@@ -158,7 +159,7 @@ ToolsWindow::ToolsWindow(AppContext& ctx, QWidget* parent) : QWidget(parent, Qt:
         QMenu m;
         connect(m.addAction(tr("Open")), &QAction::triggered, this, [this] { Q_EMIT openPath(chosen().first()); });
         connect(m.addAction(tr("Show in folder")), &QAction::triggered, folder_, &QPushButton::click);
-        connect(m.addAction(tr("Move to Recycle Bin…")), &QAction::triggered, delete_, &QPushButton::click);
+        connect(m.addAction(tr("Move to %1…").arg(shell::trashName())), &QAction::triggered, delete_, &QPushButton::click);
         m.exec(tree_->viewport()->mapToGlobal(p));
     });
     // Items that were recycled disappear from the list.
@@ -290,7 +291,7 @@ void ToolsWindow::finish(const std::vector<analysis::Group>& groups, bool groupe
         return icons[key];
     };
     const auto fill = [&](QTreeWidgetItem* i, const analysis::Item& x, quint64 largest) {
-        const QString path = QString::fromStdString(x.path), name = path.section('\\', -1);
+        const QString path = QString::fromStdString(x.path), name = path.section(QLatin1Char(kSep), -1);
         i->setText(0, t == Kinds ? path.left(1).toUpper() + path.mid(1) : name.isEmpty() ? path : name);
         if (t != Kinds) i->setIcon(0, icon(x, name));
         i->setData(0, PathRole, path);
@@ -302,7 +303,7 @@ void ToolsWindow::finish(const std::vector<analysis::Group>& groups, bool groupe
         i->setData(2, SizeRole, static_cast<qulonglong>(x.files));
         i->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
         i->setText(3, formatDate(x.modified));
-        i->setText(4, path.section('\\', 0, -2));
+        i->setText(4, path.section(QLatin1Char(kSep), 0, -2));
     };
     tree_->setUpdatesEnabled(false);
     quint64 items = 0, bytes = 0, wasted = 0;

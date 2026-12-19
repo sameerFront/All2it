@@ -1,13 +1,14 @@
 #include "ui/app_context.h"
 
+#include <QDir>
 #include <unordered_map>
 
 #include "common/log.h"
-#include "platform/windows/shell.h"
+#include "platform/shell.h"
 
 namespace a2::ui {
 
-static std::vector<std::string> list(const QStringList& l) { std::vector<std::string> r; for (const auto& s : l) r.push_back(QString(s).replace('/', '\\').toStdString()); return r; }
+static std::vector<std::string> list(const QStringList& l) { std::vector<std::string> r; for (const auto& s : l) r.push_back(QDir::toNativeSeparators(s).toStdString()); return r; }
 
 ContentConfig AppContext::contentConfig(const Settings& s) {
     ContentConfig c;
@@ -88,7 +89,7 @@ void AppContext::applySettings() {
     coordinator_->setConfig(settings.indexing);
     if (content_) { content_->setConfig(contentConfig(settings)); content_->notifyChanged(); }
     if (!settings.historyEnabled && !history.items().isEmpty()) { history.clear(); Q_EMIT historyChanged(); }
-    if (shell::startsWithWindows() != settings.startWithWindows && !data.portable) shell::setStartWithWindows(settings.startWithWindows);
+    if (shell::startsAtLogin() != settings.startWithWindows && !data.portable) shell::setStartAtLogin(settings.startWithWindows);
     Q_EMIT settingsChanged();
     poll();
 }
@@ -103,7 +104,7 @@ void AppContext::poll() {
     indexing_ = coordinator_->status();
     if (content_) contentStatus_ = content_->status();
     const bool busy = indexing_.indexing();
-    if (wasIndexing_ && !busy) {  // the first scan leaves freed memory behind that Windows would otherwise keep assigned
+    if (wasIndexing_ && !busy) {  // the first scan leaves freed memory behind that the system would otherwise keep assigned
         shell::trimWorkingSet();
         if (content_) content_->notifyChanged();
     }

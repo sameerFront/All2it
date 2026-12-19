@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "common/parallel_sort.h"
+#include "common/path.h"
 #include "common/unicode.h"
 
 namespace a2 {
@@ -144,9 +145,9 @@ std::string FileIndex::path(EntryRef e) const {
     out.reserve(len);
     while (n--) {
         out += name(chain[n]);
-        if (n) out += '\\';
+        if (n) out += kSep;
     }
-    if (parent_[e] == kNoEntry && !out.empty() && out.back() == ':') out += '\\';
+    if (parent_[e] == kNoEntry && (out.empty() || out.back() == ':')) out += kSep;  // "C:\" and "/"; the latter is stored as an empty name
     return out;
 }
 
@@ -159,21 +160,21 @@ std::optional<std::uint16_t> FileIndex::findExtension(std::string_view lower) co
 }
 
 EntryRef FileIndex::findPath(std::string_view p) const {
-    while (p.size() > 1 && (p.back() == '\\' || p.back() == '/')) p.remove_suffix(1);
+    while (!p.empty() && isSeparator(p.back())) p.remove_suffix(1);
     const std::string want = foldText(p);
     EntryRef at = kNoEntry;
     std::size_t pos = 0;
     for (EntryRef d : dirs_) {  // longest matching root wins
         if (parent_[d] != kNoEntry || !alive(d)) continue;
         const std::string root = foldText(name(d));
-        if (want.size() >= root.size() && want.compare(0, root.size(), root) == 0 && (want.size() == root.size() || want[root.size()] == '\\') && root.size() > pos) {
+        if (want.size() >= root.size() && want.compare(0, root.size(), root) == 0 && (want.size() == root.size() || want[root.size()] == kSep) && (at == kNoEntry || root.size() > pos)) {
             at = d;
             pos = root.size();
         }
     }
     if (at == kNoEntry) return kNoEntry;
     while (pos < want.size()) {
-        const std::size_t s = pos + 1, e = std::min(want.find('\\', s), want.size());
+        const std::size_t s = pos + 1, e = std::min(want.find(kSep, s), want.size());
         const std::string part = want.substr(s, e - s);
         EntryRef next = kNoEntry;
         auto same = [&](EntryRef c) {
