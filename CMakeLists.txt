@@ -31,7 +31,7 @@ target_compile_definitions(a2_options INTERFACE QT_NO_KEYWORDS A2_VERSION="${A2_
 if(MSVC)
   target_compile_definitions(a2_options INTERFACE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A00000C)
   target_compile_options(a2_options INTERFACE /W4 /permissive- /utf-8 /Zc:__cplusplus /EHsc /sdl /guard:cf)
-  target_link_options(a2_options INTERFACE /guard:cf /DYNAMICBASE /NXCOMPAT $<$<CONFIG:RelWithDebInfo>:/OPT:REF /OPT:ICF /INCREMENTAL:NO>)
+  target_link_options(a2_options INTERFACE /PDBALTPATH:%_PDB% /guard:cf /DYNAMICBASE /NXCOMPAT $<$<CONFIG:RelWithDebInfo>:/OPT:REF /OPT:ICF /INCREMENTAL:NO>)
   if(A2_MSVC_ANALYZE)
     target_compile_options(a2_options INTERFACE /analyze /analyze:external- /external:W0 /external:anglebrackets)
   endif()
