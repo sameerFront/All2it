@@ -193,13 +193,17 @@ bool MftReader::read(const std::string& drive, const Callbacks& sinks, const std
     Reading io(h.get(), g, cancel);
     if (!io.loadExtents()) return fail("Unexpected MFT layout");
 
-    std::unordered_map<std::uint64_t, Extras> extras;  // attributes that live in extension records, by base id
-    RecordBatch batch;
-    bool dirPass = true;
-    const auto emit = [&](const mft::ParsedRecord& p, const std::vector<mft::ParsedRecord::Name>& names, std::uint64_t size) {
+    // One pass over the table. Directories have to go out before files, so files wait in memory (about 60 bytes plus the
+    // name each). A record that outgrew its slot keeps some attributes in extension records, possibly even its name, and
+    // those can come earlier or later in the table; such records wait until everything has been read.
+    std::unordered_map<std::uint64_t, Extras> extras;  // by id of the base record
+    std::vector<mft::ParsedRecord> incomplete;
+    RecordBatch directories;
+    std::vector<RecordBatch> files(1);
+    const auto put = [&](const mft::ParsedRecord& p, const std::vector<mft::ParsedRecord::Name>& names, std::uint64_t size) {
         FileRecord r;
         r.id = p.id;
-        r.size = size;
+        r.size = p.directory ? 0 : size;
         r.created = fileTimeToSeconds(p.created);
         r.modified = fileTimeToSeconds(p.modified);
         r.accessed = fileTimeToSeconds(p.accessed);
@@ -208,37 +212,37 @@ bool MftReader::read(const std::string& drive, const Callbacks& sinks, const std
             if (indexOf(n.parentId) == kExtendIndex) continue;
             r.parentId = n.parentId;
             r.name = n.text;
-            batch.add(r);
+            if (p.directory) { directories.add(r); continue; }
+            if (files.back().size() >= kBatch) files.emplace_back();
+            files.back().add(r);
         }
-        if (batch.size() >= kBatch) { (dirPass ? sinks.directories : sinks.files)(batch); batch.clear(); }
     };
-    const auto visit = [&](const mft::ParsedRecord& p) {
+    const bool read = io.forEachRecord([&](const mft::ParsedRecord& p) {
         if (p.baseId != 0) {
-            if (dirPass && (!p.names.empty() || p.hasSize)) {
-                auto& x = extras[p.baseId];
-                x.names.insert(x.names.end(), p.names.begin(), p.names.end());
-                if (p.hasSize) { x.size = p.size; x.hasSize = true; }
-            }
-            return;
+            if (p.names.empty() && !p.hasSize) return;
+            auto& x = extras[p.baseId];
+            x.names.insert(x.names.end(), p.names.begin(), p.names.end());
+            if (p.hasSize) { x.size = p.size; x.hasSize = true; }
+        } else if (indexOf(p.id) >= kFirstUserIndex) {
+            if (p.hasAttributeList) incomplete.push_back(p);
+            else put(p, p.names, p.size);
         }
-        if (p.directory != dirPass || indexOf(p.id) < kFirstUserIndex) return;
-        if (!p.hasAttributeList) { emit(p, p.names, p.size); return; }
-        if (dirPass) { emit(p, p.names, 0); return; }  // directories have a single name, which stays in the base record
-        auto names = p.names;
-        std::uint64_t size = p.size;
+    });
+    if (!read) return fail(cancel && cancel->load() ? "Cancelled" : "The MFT could not be read completely");
+    for (auto& p : incomplete) {
         if (const auto it = extras.find(p.id); it != extras.end()) {
-            names.insert(names.end(), it->second.names.begin(), it->second.names.end());
-            if (!p.hasSize && it->second.hasSize) size = it->second.size;
+            p.names.insert(p.names.end(), it->second.names.begin(), it->second.names.end());
+            if (!p.hasSize && it->second.hasSize) p.size = it->second.size;
         }
-        emit(p, names, size);
-    };
-    const auto pass = [&](bool dirs) {
-        dirPass = dirs;
-        if (!io.forEachRecord(visit)) return false;
-        if (!batch.empty()) { (dirs ? sinks.directories : sinks.files)(batch); batch.clear(); }
-        return true;
-    };
-    if (!pass(true) || !pass(false)) return fail(cancel && cancel->load() ? "Cancelled" : "The MFT could not be read completely");
+        put(p, p.names, p.size);
+    }
+    extras.clear();
+    sinks.directories(directories);
+    directories = {};
+    for (auto& f : files) {
+        if (!f.empty()) sinks.files(f);
+        f = {};
+    }
     return true;
 }
 

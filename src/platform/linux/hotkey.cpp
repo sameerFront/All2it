@@ -1,13 +1,12 @@
 #include "ui/hotkey.h"
 
-#include <X11/Xlib.h>
-#include <X11/keysym.h>
-#include <xcb/xcb.h>
-
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <xcb/xcb.h>
 
-// Xlib defines these as macros, which breaks Qt names.
+// Last, because these define everyday words as macros.
+#include <X11/Xlib.h>
+#include <X11/keysym.h>
 #undef Bool
 #undef None
 #undef KeyPress

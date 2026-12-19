@@ -1,6 +1,7 @@
 // Reproducible engine benchmarks. Prints one Markdown table per dataset; see docs/PERFORMANCE.md.
 //   a2bench synthetic 1000000     deterministic dataset built in memory
 //   a2bench drives                real local drives, indexed with the normal scanner
+//   a2bench everything 1000000    the same queries in All2it and in a running Everything, see scripts/compare_everything.ps1 (Windows)
 //   a2bench export 1000000 f.efu  writes the same synthetic dataset as an Everything file list for comparison runs
 #ifdef _WIN32
 #include <windows.h>
@@ -169,9 +170,85 @@ static void report(FileIndex& ix, ParallelRunner& run, double buildMs, const cha
     std::printf("| Apply %zu renames | %.2f ms |\n", sample.size(), ms(t));
 }
 
+#ifdef _WIN32
+// Talks to Everything 1.4 through its documented window-message interface (the one its SDK uses).
+class Everything {
+public:
+    explicit Everything(const std::wstring& instance) {
+        WNDCLASSW c{};
+        c.lpfnWndProc = &Everything::proc;
+        c.lpszClassName = L"a2bench";
+        c.hInstance = GetModuleHandleW(nullptr);
+        RegisterClassW(&c);
+        own_ = CreateWindowW(c.lpszClassName, L"", 0, 0, 0, 0, 0, nullptr, nullptr, c.hInstance, this);
+        SetWindowLongPtrW(own_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+        target_ = FindWindowW((L"EVERYTHING_TASKBAR_NOTIFICATION_(" + instance + L")").c_str(), nullptr);
+    }
+    bool running() const { return target_ != nullptr; }
+    bool loaded() const { return SendMessageW(target_, WM_USER, 401, 0) != 0; }  // EVERYTHING_IPC_IS_DB_LOADED
+    // Number of results; the first 50 are transferred, which is what a window shows. Returns the round-trip time.
+    double query(const std::string& text, std::size_t& results) {
+        const std::wstring w = toWide(text);
+        std::vector<char> b(5 * sizeof(DWORD) + (w.size() + 1) * sizeof(wchar_t));
+        const DWORD head[5] = {static_cast<DWORD>(reinterpret_cast<ULONG_PTR>(own_)), 7, 0, 0, 50};  // reply window, reply id, flags, offset, count
+        std::memcpy(b.data(), head, sizeof head);
+        std::memcpy(b.data() + sizeof head, w.c_str(), (w.size() + 1) * sizeof(wchar_t));
+        COPYDATASTRUCT d{2, static_cast<DWORD>(b.size()), b.data()};  // EVERYTHING_IPC_COPYDATAQUERYW
+        done_ = false;
+        const auto t = Clock::now();
+        if (!SendMessageW(target_, WM_COPYDATA, reinterpret_cast<WPARAM>(own_), reinterpret_cast<LPARAM>(&d))) return -1;
+        for (MSG m; !done_ && GetMessageW(&m, nullptr, 0, 0) > 0;) DispatchMessageW(&m);
+        const double r = ms(t);
+        results = total_;
+        return r;
+    }
+
+private:
+    static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+        if (auto* self = reinterpret_cast<Everything*>(GetWindowLongPtrW(h, GWLP_USERDATA)); self && m == WM_COPYDATA) {
+            const auto* d = reinterpret_cast<const COPYDATASTRUCT*>(l);
+            if (d->dwData == 7 && d->cbData >= 28) { self->total_ = static_cast<const DWORD*>(d->lpData)[2]; self->done_ = true; }  // folders, files, all
+            return TRUE;
+        }
+        return DefWindowProcW(h, m, w, l);
+    }
+    HWND own_ = nullptr, target_ = nullptr;
+    bool done_ = false;
+    std::size_t total_ = 0;
+};
+
+static int compare(const FileIndex& ix, ParallelRunner& run) {
+    Everything ev(L"a2cmp");
+    if (!ev.running()) { std::puts("Everything (instance a2cmp) is not running; start it with scripts/compare_everything.ps1"); return 1; }
+    while (!ev.loaded()) Sleep(200);
+    static const char* qs[] = {"e", "re", "report", "screenshot", "invoice final", "zqxjkv", "تقرير", "*.pdf", "ext:mp4", "ext:mp4 size:>1gb", "logo | draft", "report !.png", "regex:^img_\\d{4}\\.jpg$"};
+    constexpr int rounds = 50;
+    struct Row { std::vector<double> a, b; std::size_t na = 0, nb = 0; };
+    std::vector<Row> rows(std::size(qs));
+    for (int r = 0; r < rounds + 2; ++r)  // all queries in turn, so neither program can reuse its previous answer; two rounds to warm up
+        for (std::size_t i = 0; i < std::size(qs); ++i) {
+            const auto t = Clock::now();
+            const auto found = executeSearch(ix, *parseQuery(qs[i]).root, {}, run);
+            const double own = ms(t), other = ev.query(qs[i], rows[i].nb);
+            rows[i].na = found.refs.size();
+            if (r >= 2) { rows[i].a.push_back(own); rows[i].b.push_back(other); }
+        }
+    const auto at = [](std::vector<double>& v, double f) { std::sort(v.begin(), v.end()); return v[static_cast<std::size_t>(f * static_cast<double>(v.size() - 1))]; };
+    std::printf("\n| Query | All2it results | Everything results | All2it p50 ms | p95 ms | Everything p50 ms | p95 ms |\n|---|---:|---:|---:|---:|---:|---:|\n");
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        std::string q = qs[i];
+        for (std::size_t p = 0; (p = q.find('|', p)) != std::string::npos; p += 2) q.insert(p, "\\");
+        std::printf("| `%s` | %zu | %zu | %.2f | %.2f | %.2f | %.2f |\n", q.c_str(), rows[i].na, rows[i].nb, at(rows[i].a, .5), at(rows[i].a, .95), at(rows[i].b, .5), at(rows[i].b, .95));
+    }
+    return 0;
+}
+#endif
+
 int main(int argc, char** argv) {
     log::init(std::filesystem::temp_directory_path() / "a2bench.log");
+#ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
+#endif
     const std::string mode = argc > 1 ? argv[1] : "synthetic";
     const std::size_t count = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 1'000'000;
     ParallelRunner run(ParallelRunner::defaultSearchWorkers());
@@ -204,7 +281,7 @@ int main(int argc, char** argv) {
             const auto st = scanTree(v.root, v.rootId, o, [&](const RecordBatch& b) {
                 for (std::size_t i = 0; i < b.size();) { auto w = ix.write(); for (const auto end = std::min(b.size(), i + 1024); i < end; ++i) w.upsert(slot, b[i]); }
             });
-            std::printf("%s %llu files, %llu folders, %llu without access: %.2f s\n", v.root.c_str(), st.files, st.directories, st.denied, ms(t) / 1000);
+            std::printf("%s %llu files, %llu folders, %llu without access: %.2f s\n", v.root.c_str(), static_cast<unsigned long long>(st.files), static_cast<unsigned long long>(st.directories), static_cast<unsigned long long>(st.denied), ms(t) / 1000);
         }
         std::printf("CPU time while indexing: %.1f s\n", cpuSeconds() - cpu);
         ix.compact(0.02);  // what the application does after a scan
@@ -216,6 +293,9 @@ int main(int argc, char** argv) {
             auto w = ix.write();
             synthetic(count, [&](const FileRecord& r) { w.upsert(0, r); });
         }
+#ifdef _WIN32
+        if (mode == "everything") { ix.refreshRanks(run, true); return compare(ix, run); }
+#endif
         report(ix, run, ms(t0), "Generate and insert");
     }
     queries(ix, run);

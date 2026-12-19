@@ -93,9 +93,15 @@ std::optional<Interval> period(std::string_view s, std::int64_t now) {
 std::optional<double> sizeNumber(std::string_view s, double& unit) {
     std::size_t k = 0;
     while (k < s.size() && ((s[k] >= '0' && s[k] <= '9') || s[k] == '.')) ++k;
-    double v = 0;
-    const auto r = std::from_chars(s.data(), s.data() + k, v);
-    if (k == 0 || r.ec != std::errc{} || r.ptr != s.data() + k) return std::nullopt;
+    // Not from_chars: Apple's library lacks it for floating point. Not strtod: that depends on the user's decimal sign.
+    double v = 0, scale = 0;
+    for (const char c : s.substr(0, k)) {
+        if (c == '.') { if (scale != 0) return std::nullopt; scale = 1; continue; }
+        v = v * 10 + (c - '0');
+        scale *= 10;
+    }
+    if (k == 0 || s.substr(0, k) == ".") return std::nullopt;
+    if (scale > 1) v /= scale;
     const std::string_view u = s.substr(k);
     unit = u.empty() || u == "b"    ? 1
            : u == "k" || u == "kb" ? 1024.0

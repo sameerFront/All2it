@@ -19,6 +19,7 @@
 #include "common/path.h"
 #include "content/worker_process.h"
 #include "platform/shell.h"
+#include "platform/system.h"
 #include "ui/format.h"
 #include "ui/theme.h"
 
@@ -242,7 +243,7 @@ void ToolsWindow::run() {
     const std::string scope = scope_->text().trimmed().toStdString();
     const quint64 option = option_->currentData().toULongLong();
     thread_ = std::thread([this, t, ticket, scope, option] {
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        sys::lowerThreadPriority();
         QElapsedTimer clock, throttle;
         clock.start();
         throttle.start();

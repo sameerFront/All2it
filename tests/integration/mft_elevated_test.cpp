@@ -24,7 +24,7 @@ TEST(MftElevated, AgreesWithDirectoryScan) {
     };
     const auto a = run(true), b = run(false);
     std::size_t missing = 0, extra = 0, size = 0;
-    for (const auto& [k, x] : b) { const auto it = a.find(k); if (it == a.end()) ++missing; else if (!(x.attributes & attr::Directory) && it->second.size != x.size) ++size; }
+    for (const auto& [k, x] : b) { const auto it = a.find(k); if (it == a.end()) { if (++missing <= 15) std::printf("missing: %s\n", k.c_str()); } else if (!(x.attributes & attr::Directory) && it->second.size != x.size) ++size; }
     for (const auto& [k, x] : a) if (!b.contains(k)) ++extra;
     std::printf("missing %zu, extra %zu, different size %zu\n", missing, extra, size);
     std::fflush(stdout);
