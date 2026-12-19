@@ -1,9 +1,11 @@
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QElapsedTimer>
 #include <QMenu>
 #include <QMessageBox>
 #include <QSystemTrayIcon>
 #include <QTimer>
+#include <array>
 
 #include "app/single_instance.h"
 #include "common/log.h"
@@ -50,7 +52,12 @@ private:
 }  // namespace
 
 int main(int argc, char** argv) {
+    // Milliseconds since the start at which each stage was finished; one line in the log, see docs/STARTUP_PERFORMANCE.md.
+    QElapsedTimer clock;
+    clock.start();
+    std::array<qint64, 6> stage{};
     QApplication app(argc, argv);
+    stage[0] = clock.elapsed();
     QApplication::setApplicationName("All2it");
     QApplication::setApplicationVersion(A2_VERSION);
     QApplication::setQuitOnLastWindowClosed(false);
@@ -80,9 +87,12 @@ int main(int argc, char** argv) {
         ctx.applySettings();
     }
 
+    stage[1] = clock.elapsed();
     MainWindow window(ctx);
+    stage[2] = clock.elapsed();
     QuickWindow quick(ctx);
     Tray tray(ctx, window, quick);
+    stage[3] = clock.elapsed();
     GlobalHotkey hotkey;
     const auto applyHotkey = [&] {
         const Settings& s = ctx.settings;
@@ -117,10 +127,15 @@ int main(int argc, char** argv) {
     instance.listen();
 
     ctx.start();
+    stage[4] = clock.elapsed();
     if (cli.isSet("quick")) quick.popUp();
     else if (!cli.isSet("background")) window.bringToFront();
     if (cli.isSet("search")) window.setQuery(cli.value("search"));
     QTimer::singleShot(0, &window, applyHotkey);
+    stage[5] = clock.elapsed();
+    QTimer::singleShot(0, &window, [&] {
+        log::info("app.ready", {{"qt", stage[0]}, {"settings", stage[1]}, {"main_window", stage[2]}, {"quick_and_tray", stage[3]}, {"services", stage[4]}, {"shown", stage[5]}, {"interactive", clock.elapsed()}});
+    });
     if (!data.message.isEmpty()) QMessageBox::information(&window, "All2it", data.message);
     const int r = QApplication::exec();
     ctx.shutdown();

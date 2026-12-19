@@ -1,6 +1,10 @@
 #include "content/zip_reader.h"
 
+#ifdef _WIN32
 #include <QtZlib/zlib.h>
+#else
+#include <zlib.h>
+#endif
 
 #include <cstring>
 

@@ -75,7 +75,7 @@ add_executable(a2cli src/app/cli_main.cpp)
 target_link_libraries(a2cli PRIVATE a2_engine)
 
 if(A2_BUILD_UI)
-  find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Pdf ZlibPrivate Test)
+  find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Pdf Test)
   set(CMAKE_AUTOMOC ON)
 
   # Content index and the host side of the worker: no Qt on Windows.
@@ -84,7 +84,7 @@ if(A2_BUILD_UI)
 
   # Parsers of untrusted files. Linked into the sandboxed worker (and tests) only, never into the application.
   add_library(a2_extract STATIC src/content/extractors.cpp src/content/zip_reader.cpp)
-  target_link_libraries(a2_extract PUBLIC a2_options Qt6::Core Qt6::Gui Qt6::Pdf PRIVATE Qt6::ZlibPrivate)
+  target_link_libraries(a2_extract PUBLIC a2_options Qt6::Core Qt6::Gui Qt6::Pdf)
   add_executable(All2itWorker src/content/worker_main.cpp)
   target_link_libraries(All2itWorker PRIVATE a2_extract)
 
@@ -107,7 +107,8 @@ if(A2_BUILD_UI)
     target_sources(a2_content PRIVATE src/platform/windows/worker_process.cpp)
     target_link_libraries(a2_content PRIVATE winsqlite3)
     target_sources(a2_extract PRIVATE src/platform/windows/decode_picture.cpp src/platform/windows/ocr.cpp)
-    target_link_libraries(a2_extract PRIVATE windowscodecs windowsapp)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS ZlibPrivate)  # the zlib inside Qt Core
+    target_link_libraries(a2_extract PRIVATE Qt6::ZlibPrivate windowscodecs windowsapp)
     target_link_libraries(All2itWorker PRIVATE ole32)
     target_sources(a2_app PRIVATE src/platform/windows/file_operations.cpp src/platform/windows/shell.cpp)
     target_link_libraries(a2_app PRIVATE dwmapi shlwapi comctl32 ole32 shell32 psapi runtimeobject)
@@ -131,6 +132,8 @@ if(A2_BUILD_UI)
       VERBATIM)
   else()
     find_package(SQLite3 REQUIRED)
+    find_package(ZLIB REQUIRED)
+    target_link_libraries(a2_extract PRIVATE ZLIB::ZLIB)
     target_sources(a2_content PRIVATE src/platform/posix/worker_process.cpp)
     target_link_libraries(a2_content PRIVATE SQLite::SQLite3)
     target_sources(a2_extract PRIVATE src/platform/posix/decode_picture.cpp src/platform/posix/ocr.cpp)
