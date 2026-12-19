@@ -33,13 +33,11 @@ static QString expand(const QString& pattern, const QString& name, const QFileIn
 QVector<RenameItem> planRename(const QStringList& paths, const RenameRule& rule, QString* ruleError) {
     QVector<RenameItem> plan;
     QRegularExpression re;
-    if (!rule.find.isEmpty()) {
-        re.setPattern(rule.useRegex ? rule.find : QRegularExpression::escape(rule.find));
+    if (rule.useRegex && !rule.find.isEmpty()) {
+        re.setPattern(rule.find);
         re.setPatternOptions(rule.matchCase ? QRegularExpression::NoPatternOption : QRegularExpression::CaseInsensitiveOption);
         if (!re.isValid()) { if (ruleError) *ruleError = re.errorString(); return plan; }
     }
-    QString replacement = rule.replace;
-    if (!rule.useRegex) replacement.replace('\\', "\\\\");
     int number = rule.start;
     for (const auto& p : paths) {
         const QFileInfo f(p);
@@ -48,7 +46,8 @@ QVector<RenameItem> planRename(const QStringList& paths, const RenameRule& rule,
         const qsizetype dot = item.oldName.lastIndexOf('.');
         const bool split = !dir && dot > 0;
         QString name = split ? item.oldName.left(dot) : item.oldName, ext = split ? item.oldName.mid(dot + 1) : QString();
-        if (!rule.find.isEmpty()) name.replace(re, replacement);
+        if (rule.useRegex && !rule.find.isEmpty()) name.replace(re, rule.replace);
+        else if (!rule.find.isEmpty()) name.replace(rule.find, rule.replace, rule.matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive);
         name = expand(rule.pattern, name, f, number, ext);
         number += rule.step;
         switch (rule.letters) {

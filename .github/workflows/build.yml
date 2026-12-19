@@ -33,6 +33,9 @@ jobs:
           python -m pip install --quiet aqtinstall==$AQT_VERSION
           python -m aqt install-qt ${{ matrix.host }} desktop $QT_VERSION ${{ matrix.qt }} -m qtpdf --outputdir "$RUNNER_TEMP/qt"
           mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/${{ matrix.dir }}" third_party/qt
+      - name: Get ONNX Runtime
+        shell: bash
+        run: python3 scripts/get_onnxruntime.py || python scripts/get_onnxruntime.py
       - name: Build
         shell: cmd
         run: scripts\dev.cmd cmake --preset release && scripts\dev.cmd cmake --build --preset release
@@ -94,11 +97,24 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install --quiet aqtinstall==$AQT_VERSION
           "$RUNNER_TEMP/venv/bin/python" -m aqt install-qt ${{ matrix.host }} desktop $QT_VERSION ${{ matrix.qt }} -m qtpdf --outputdir "$RUNNER_TEMP/qt"
           mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/${{ matrix.dir }}" third_party/qt
+      - name: Get ONNX Runtime
+        shell: bash
+        run: python3 scripts/get_onnxruntime.py || python scripts/get_onnxruntime.py
       - name: Build
         run: cmake --preset unix-release && cmake --build --preset unix-release -- -k 0
       - name: Test
         env: { QT_QPA_PLATFORM: offscreen }
         run: ctest --preset unix-release --timeout 300
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: model, key: multilingual-e5-small-761b726d }
+      - name: Test search by meaning with the language model, in English and Arabic
+        run: |
+          mkdir -p model; base=https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78
+          [ -e model/model.onnx ] || curl -sSfL -o model/model.onnx $base/onnx/model_quantized.onnx; [ -e model/tokenizer.json ] || curl -sSfL -o model/tokenizer.json $base/tokenizer.json
+          echo "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193  model/model.onnx
+          0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39  model/tokenizer.json" | sha256sum -c
+          python3 -m venv "$RUNNER_TEMP/tok" && "$RUNNER_TEMP/tok/bin/pip" install --quiet tokenizers==0.21.1 && "$RUNNER_TEMP/tok/bin/python" tests/data/make_tokens.py model/tokenizer.json
+          QT_QPA_PLATFORM=offscreen A2_MODEL=$PWD/model build/unix-release/bin/a2_app_tests --gtest_filter='Model.*:Passages.*'
       - name: Test the interface in a real X11 session with a window manager
         run: xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session bash -c 'openbox & sleep 1; QT_QPA_PLATFORM=xcb build/unix-release/bin/a2_ui_tests'
       - name: Use the real program in that session with keys and mouse
@@ -156,6 +172,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install --quiet aqtinstall==$AQT_VERSION
           "$RUNNER_TEMP/venv/bin/python" -m aqt install-qt mac desktop $QT_VERSION clang_64 -m qtpdf --outputdir "$RUNNER_TEMP/qt"
           mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/macos" third_party/qt
+      - name: Get ONNX Runtime
+        shell: bash
+        run: python3 scripts/get_onnxruntime.py || python scripts/get_onnxruntime.py
       - name: Build
         run: |
           command -v ninja || brew install ninja

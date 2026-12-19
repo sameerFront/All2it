@@ -303,7 +303,8 @@ void IndexCoordinator::workerMain(Worker& w) {
         UsnJournal::Info ji;
         if (w.hasJournal()) return w.journal.query(ji) == UsnJournal::Status::Ok && ji.journalId == vi.journalId && vi.nextUsn >= ji.first && vi.nextUsn <= ji.next;
 #endif
-        return vi.provider == ProviderKind::PathScan && w.watcher && w.watcher->resume({vi.journalId, vi.nextUsn});
+        // A drive that was away may have been changed by another computer, which leaves no trace in this history.
+        return vi.provider == ProviderKind::PathScan && !w.volume.removable && w.watcher && w.watcher->resume({vi.journalId, vi.nextUsn});
     };
     bool needScan = !upToDate();
     bool mft = false;
@@ -337,6 +338,7 @@ void IndexCoordinator::workerMain(Worker& w) {
         needScan = !w.stop;
     }
     if (!w.stop) {
+        if (!w.hasJournal()) index_.write().volume(w.slot).journalId = 0;  // read it again when it comes back
         setState(w, VolumeState::Offline, "The drive is not connected");
         log::info("volume.offline", {{"slot", static_cast<int>(w.slot)}});
         std::unique_lock l(m_);
