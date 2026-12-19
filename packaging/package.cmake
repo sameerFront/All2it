@@ -31,6 +31,7 @@ if(WIN32)
   set(CPACK_PACKAGE_EXECUTABLES "All2it" "All2it")
   configure_file("${CMAKE_SOURCE_DIR}/LICENSE" "${CMAKE_BINARY_DIR}/LICENSE.txt" COPYONLY)
   set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_BINARY_DIR}/LICENSE.txt")
+  set(CPACK_WIX_INSTALL_SCOPE perMachine)  # otherwise the Start menu entry and the uninstaller exist only for the person who installs
   set(CPACK_WIX_UPGRADE_GUID "7B1B6A53-9C0E-4B1C-8B57-2E4A0D1F5C62")  # never change: it is how a new installer finds the old one
   set(CPACK_WIX_PRODUCT_ICON "${CMAKE_SOURCE_DIR}/resources/icons/all2it.ico")
   set(CPACK_WIX_PROGRAM_MENU_FOLDER ".")

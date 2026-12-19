@@ -51,8 +51,9 @@ jobs:
       - name: Package
         shell: bash
         run: |
+          # The install scope is also in package.cmake; given here because the tag v0.1.0-beta.1 does not have it.
           WIX="$(cygpath "$WIX")"; export PATH="$WIX/bin:$PATH"
-          cd build/release && MSYS_NO_PATHCONV=1 cmd.exe /c "..\\..\\scripts\\dev.cmd cpack" || { cat ../../dist/_CPack_Packages/win64/WIX/wix.log; exit 1; }
+          cd build/release && MSYS_NO_PATHCONV=1 cmd.exe /c "..\\..\\scripts\\dev.cmd cpack -D CPACK_WIX_INSTALL_SCOPE=perMachine" || { cat ../../dist/_CPack_Packages/win64/WIX/wix.log; exit 1; }
           cd ../../dist && for z in All2it-*-windows-*.zip; do
             # The portable edition keeps its settings beside the program; portable.txt switches that on.
             d="${z%.zip}-portable"; 7z x "$z" > /dev/null && mv "${z%.zip}" "$d"
