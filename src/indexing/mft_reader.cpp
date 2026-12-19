@@ -198,8 +198,7 @@ bool MftReader::read(const std::string& drive, const Callbacks& sinks, const std
     // those can come earlier or later in the table; such records wait until everything has been read.
     std::unordered_map<std::uint64_t, Extras> extras;  // by id of the base record
     std::vector<mft::ParsedRecord> incomplete;
-    RecordBatch directories;
-    std::vector<RecordBatch> files(1);
+    std::vector<RecordBatch> directories(1), files(1);
     const auto put = [&](const mft::ParsedRecord& p, const std::vector<mft::ParsedRecord::Name>& names, std::uint64_t size) {
         FileRecord r;
         r.id = p.id;
@@ -212,9 +211,9 @@ bool MftReader::read(const std::string& drive, const Callbacks& sinks, const std
             if (indexOf(n.parentId) == kExtendIndex) continue;
             r.parentId = n.parentId;
             r.name = n.text;
-            if (p.directory) { directories.add(r); continue; }
-            if (files.back().size() >= kBatch) files.emplace_back();
-            files.back().add(r);
+            auto& to = p.directory ? directories : files;
+            if (to.back().size() >= kBatch) to.emplace_back();
+            to.back().add(r);
         }
     };
     const bool read = io.forEachRecord([&](const mft::ParsedRecord& p) {
@@ -237,12 +236,11 @@ bool MftReader::read(const std::string& drive, const Callbacks& sinks, const std
         put(p, p.names, p.size);
     }
     extras.clear();
-    sinks.directories(directories);
-    directories = {};
-    for (auto& f : files) {
-        if (!f.empty()) sinks.files(f);
-        f = {};
-    }
+    for (auto* all : {&directories, &files})
+        for (auto& batch : *all) {
+            if (!batch.empty()) (all == &directories ? sinks.directories : sinks.files)(batch);
+            batch = {};
+        }
     return true;
 }
 
