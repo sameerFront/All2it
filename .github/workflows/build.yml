@@ -95,7 +95,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -m aqt install-qt ${{ matrix.host }} desktop $QT_VERSION ${{ matrix.qt }} -m qtpdf --outputdir "$RUNNER_TEMP/qt"
           mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/${{ matrix.dir }}" third_party/qt
       - name: Build
-        run: cmake --preset unix-release && cmake --build --preset unix-release
+        run: cmake --preset unix-release && cmake --build --preset unix-release -- -k 0
       - name: Test
         env: { QT_QPA_PLATFORM: offscreen }
         run: ctest --preset unix-release --timeout 300
@@ -154,7 +154,7 @@ jobs:
       - name: Build
         run: |
           command -v ninja || brew install ninja
-          cmake --preset ${{ matrix.preset }} && cmake --build --preset ${{ matrix.preset }}
+          cmake --preset ${{ matrix.preset }} && cmake --build --preset ${{ matrix.preset }} -- -k 0
       - name: Test
         env: { QT_QPA_PLATFORM: offscreen }
         run: ctest --preset ${{ matrix.preset }} --timeout 300

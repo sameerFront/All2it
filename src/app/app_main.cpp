@@ -88,11 +88,13 @@ int main(int argc, char** argv) {
     }
 
     stage[1] = clock.elapsed();
-    MainWindow window(ctx);
+    ctx.start();  // before the windows: the index loads on its own thread while Qt spends some 0.4 s examining fonts
     stage[2] = clock.elapsed();
+    MainWindow window(ctx);
+    stage[3] = clock.elapsed();
     QuickWindow quick(ctx);
     Tray tray(ctx, window, quick);
-    stage[3] = clock.elapsed();
+    stage[4] = clock.elapsed();
     GlobalHotkey hotkey;
     const auto applyHotkey = [&] {
         const Settings& s = ctx.settings;
@@ -126,15 +128,13 @@ int main(int argc, char** argv) {
     QObject::connect(&instance, &SingleInstance::quitRequested, &window, quit);
     instance.listen();
 
-    ctx.start();
-    stage[4] = clock.elapsed();
     if (cli.isSet("quick")) quick.popUp();
     else if (!cli.isSet("background")) window.bringToFront();
     if (cli.isSet("search")) window.setQuery(cli.value("search"));
     QTimer::singleShot(0, &window, applyHotkey);
     stage[5] = clock.elapsed();
     QTimer::singleShot(0, &window, [&] {
-        log::info("app.ready", {{"qt", stage[0]}, {"settings", stage[1]}, {"main_window", stage[2]}, {"quick_and_tray", stage[3]}, {"services", stage[4]}, {"shown", stage[5]}, {"interactive", clock.elapsed()}});
+        log::info("app.ready", {{"qt", stage[0]}, {"settings", stage[1]}, {"services", stage[2]}, {"main_window", stage[3]}, {"quick_and_tray", stage[4]}, {"shown", stage[5]}, {"interactive", clock.elapsed()}});
     });
     if (!data.message.isEmpty()) QMessageBox::information(&window, "All2it", data.message);
     const int r = QApplication::exec();

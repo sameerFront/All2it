@@ -24,7 +24,11 @@ QueryPtr node(Type t) {
 
 std::tm localTime(std::time_t t) {
     std::tm r{};
+#ifdef _WIN32
     localtime_s(&r, &t);
+#else
+    localtime_r(&t, &r);
+#endif
     return r;
 }
 std::int64_t dayStart(int year, int month, int day) {  // local midnight; out-of-range values are normalised by mktime
