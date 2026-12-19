@@ -489,6 +489,7 @@ void MainWindow::updateStatus() {
 void MainWindow::updateSelection() {
     qint64 n = 0;
     for (const auto& r : view_->selectionModel()->selection()) n += r.height();
+    view_->results().remember(n <= 2000 ? view_->selectedRows() : QList<int>());
     for (const char* id : {"open", "folder", "openWith", "copyPath", "copyName", "copyFiles", "copyTo", "moveTo", "rename", "recycle", "properties", "exportSelected", "favorite"}) action(id)->setEnabled(n > 0);
     action("openWith")->setEnabled(n == 1);
     action("delete")->setEnabled(n > 0 && ctx_.settings.allowPermanentDelete);

@@ -43,6 +43,7 @@ public:
     const ResponsePtr& response() const { return response_; }
     const Row* row(int r) const;          // nullptr while the index is being reorganised
     QStringList paths(const QList<int>& rows) const;
+    void remember(const QList<int>& rows);  // the selection; these rows can be found again after the index was renumbered
     void invalidateRows() { cache_.clear(); if (rowCount()) Q_EMIT dataChanged(index(0, 0), index(rowCount() - 1, ColumnCount - 1)); }
     const QPixmap& icon(const Row& r, qreal dpr) const;
     static QString columnName(int c);
@@ -52,6 +53,7 @@ Q_SIGNALS:
     void stale();  // entry numbers changed; the query has to run again
 
 private:
+    void renumber(ResponsePtr r);
     void requestSnippet(const Row& r) const;
     AppContext& ctx_;
     ResponsePtr response_;
@@ -61,6 +63,7 @@ private:
     mutable QHash<quint64, QString> snippets_;
     mutable QSet<quint64> snippetsPending_;
     mutable bool retryQueued_ = false;
+    QHash<EntryRef, Row> remembered_;  // keys belong to the epoch of response_
 };
 
 }  // namespace a2::ui

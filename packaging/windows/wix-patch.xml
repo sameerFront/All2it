@@ -1,0 +1,6 @@
+<CPackWiXPatch>
+  <!-- A running copy would keep its files locked: ask it to save and exit before files are replaced or removed. -->
+  <CPackWiXFragment Id="#PRODUCT">
+    <util:CloseApplication Id="CloseAll2it" Target="All2it.exe" EndSessionMessage="yes" CloseMessage="no" RebootPrompt="no" Timeout="15" TerminateProcess="0"/>
+  </CPackWiXFragment>
+</CPackWiXPatch>

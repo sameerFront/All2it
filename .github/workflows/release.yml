@@ -1,0 +1,26 @@
+name: Release
+# Runs only for version tags. Every package must build and pass its tests before anything is published.
+on:
+  push: { tags: ["v*"] }
+permissions: { contents: read }
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "@(windows|linux|macos)-*", path: dist, merge-multiple: true }
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ github.ref_name }}" }
+        run: |
+          test -f "docs/releases/$TAG.md"
+          cd dist
+          for f in *; do case "$f" in All2it-$TAG-*) ;; *) echo "unexpected file $f"; exit 1;; esac; done
+          sha256sum All2it-* | tee SHA256SUMS.txt
+          pre=""; case "$TAG" in *-*) pre=--prerelease;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "All2it $TAG" --notes-file "../docs/releases/$TAG.md" $pre ./*

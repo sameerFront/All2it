@@ -186,6 +186,20 @@ private Q_SLOTS:
         std::filesystem::remove(*files_ / L"Documents\\Invoice 1000.pdf");
         QTRY_VERIFY_WITH_TIMEOUT(!shown().contains("Invoice 1000.pdf"), 12000);
     }
+    void selectionSurvivesRenumbering() {
+        writeFile(*files_ / L"Documents\\aaa invoice.txt");
+        QVERIFY(search("invoice"));
+        QTRY_VERIFY_WITH_TIMEOUT(shown().contains("aaa invoice.txt"), 12000);
+        w_->view().selectRow(static_cast<int>(shown().indexOf("Invoice template.docx")));
+        const QStringList want{path(L"Documents\\Invoice template.docx")};
+        QCOMPARE(w_->view().selectedPaths(), want);
+        std::filesystem::remove(*files_ / L"Documents\\aaa invoice.txt");
+        const auto before = ctx_->index.epoch();
+        QTRY_VERIFY_WITH_TIMEOUT(ctx_->index.compact(0) || ctx_->index.epoch() != before, 12000);
+        QCOMPARE(w_->view().selectedPaths(), want);  // before the list was refreshed
+        QTRY_COMPARE_WITH_TIMEOUT(w_->view().results().response()->result.epoch, ctx_->index.epoch(), 12000);
+        QCOMPARE(w_->view().selectedPaths(), want);
+    }
     void contentSearchAsksFirstThenFinds() {
         w_->filters().setContentMode(true);
         shot(w_.get(), "content_off");

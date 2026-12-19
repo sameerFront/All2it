@@ -179,7 +179,10 @@ QStringList ResultsModel::paths(const QList<int>& rows) const {
     QStringList out;
     if (!response_) return out;
     const auto l = ctx_.index.read();
-    if (ctx_.index.epoch() != response_->result.epoch) return out;
+    if (ctx_.index.epoch() != response_->result.epoch) {  // renumbered; the new result arrives in a moment
+        for (int r : rows) if (const auto it = remembered_.constFind(response_->result.refs[static_cast<std::size_t>(r)]); it != remembered_.cend()) out << it->path();
+        return out;
+    }
     out.reserve(rows.size());
     for (int r : rows) {
         const EntryRef e = response_->result.refs[static_cast<std::size_t>(r)];
@@ -204,11 +207,69 @@ void ResultsModel::setResponse(ResponsePtr r) {
     cache_.clear();
     snippets_.clear();
     snippetsPending_.clear();
+    remembered_.clear();
     endResetModel();
 }
 
+void ResultsModel::remember(const QList<int>& rows) {
+    QHash<EntryRef, Row> keep;
+    const auto lock = ctx_.index.read();
+    const bool current = response_ && ctx_.index.epoch() == response_->result.epoch;
+    for (int i : rows) {
+        const EntryRef e = response_->result.refs[static_cast<std::size_t>(i)];
+        if (const auto it = remembered_.constFind(e); it != remembered_.cend()) keep.insert(e, *it);
+        else if (current) {
+            Row r;
+            r.name = QString::fromStdWString(toWide(ctx_.index.name(e)));
+            r.folder = QString::fromStdWString(toWide(ctx_.index.parentPath(e)));
+            r.fileId = ctx_.index.id(e);
+            r.volume = ctx_.index.volume(e);
+            keep.insert(e, std::move(r));
+        }
+    }
+    remembered_ = std::move(keep);
+}
+
+// Same query, but the index was compacted in between: entry numbers differ, so rows are matched by file id and name.
+void ResultsModel::renumber(ResponsePtr r) {
+    Q_EMIT layoutAboutToBeChanged();
+    const QModelIndexList before = persistentIndexList();
+    const auto old = response_;
+    response_ = std::move(r);
+    cache_.clear();
+    snippets_.clear();
+    snippetsPending_.clear();
+    QHash<EntryRef, int> rowOf;  // old entry -> new row
+    QHash<EntryRef, Row> kept;
+    if (!remembered_.isEmpty()) {
+        QMultiHash<quint64, EntryRef> wanted;
+        for (auto it = remembered_.cbegin(); it != remembered_.cend(); ++it) wanted.insert(it->fileId, it.key());
+        const auto lock = ctx_.index.read();
+        const FileIndex& ix = ctx_.index;
+        if (ix.epoch() == response_->result.epoch)
+            for (std::size_t i = 0; i < response_->result.refs.size() && rowOf.size() < remembered_.size(); ++i) {
+                const EntryRef e = response_->result.refs[i];
+                for (auto [it, end] = wanted.equal_range(ix.id(e)); it != end; ++it) {
+                    const Row& x = remembered_[*it];
+                    if (x.volume != ix.volume(e) || x.name != QString::fromStdWString(toWide(ix.name(e)))) continue;
+                    rowOf.insert(*it, static_cast<int>(i));
+                    kept.insert(e, x);
+                }
+            }
+    }
+    remembered_ = std::move(kept);
+    QModelIndexList after;
+    for (const auto& i : before) {
+        const int n = rowOf.value(old->result.refs[static_cast<std::size_t>(i.row())], -1);
+        after << (n < 0 ? QModelIndex() : index(n, i.column()));
+    }
+    changePersistentIndexList(before, after);
+    Q_EMIT layoutChanged();
+}
+
 void ResultsModel::refresh(ResponsePtr r) {
-    if (!response_ || response_->result.epoch != r->result.epoch) { setResponse(std::move(r)); return; }
+    if (!response_) { setResponse(std::move(r)); return; }
+    if (response_->result.epoch != r->result.epoch) { renumber(std::move(r)); return; }
     if (response_->result.refs == r->result.refs) {  // same files; sizes or dates may have changed
         response_ = std::move(r);
         cache_.clear();

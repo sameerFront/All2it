@@ -1,0 +1,63 @@
+name: Build
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+permissions: { contents: read }
+concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: "${{ !startsWith(github.ref, 'refs/tags/') }}" }
+env:
+  QT_VERSION: 6.8.3
+  AQT_VERSION: 3.3.0
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, os: windows-2022, host: windows, qt: win64_msvc2022_64, dir: msvc2022_64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: qt
+        with: { path: third_party/qt, key: "qt-${{ env.QT_VERSION }}-${{ matrix.qt }}" }
+      - name: Get Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          python -m pip install --quiet aqtinstall==$AQT_VERSION
+          python -m aqt install-qt ${{ matrix.host }} desktop $QT_VERSION ${{ matrix.qt }} -m qtpdf --outputdir "$RUNNER_TEMP/qt"
+          mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/${{ matrix.dir }}" third_party/qt
+      - name: Build
+        shell: cmd
+        run: scripts\dev.cmd cmake --preset release && scripts\dev.cmd cmake --build --preset release
+      - name: Test
+        shell: cmd
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: |
+          set PATH=%CD%\third_party\qt\bin;%PATH%
+          scripts\dev.cmd ctest --preset release --timeout 300
+      - name: Package
+        shell: bash
+        run: |
+          WIX="$(cygpath "$WIX")"; export PATH="$WIX/bin:$PATH"
+          cd build/release && MSYS_NO_PATHCONV=1 cmd.exe /c "..\\..\\scripts\\dev.cmd cpack" || { cat ../../dist/_CPack_Packages/win64/WIX/wix.log; exit 1; }
+          cd ../../dist && for z in All2it-*-windows-*.zip; do
+            # The portable edition keeps its settings beside the program; portable.txt switches that on.
+            d="${z%.zip}-portable"; unzip -q "$z" && mv "${z%.zip}" "$d"
+            echo "All2it keeps its settings and index in the data folder beside this file. Delete this file to use your user profile instead." > "$d/portable.txt"
+            7z a -tzip -mx=9 "$d.zip" "$d" > /dev/null; rm -r "$z" "$d"; done
+          rm -rf _CPack_Packages; ls -l
+      - name: Install, start, upgrade and uninstall the MSI
+        shell: pwsh
+        run: packaging/windows/test-msi.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "windows-${{ matrix.arch }}", path: dist/*, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "test-log-windows-${{ matrix.arch }}", path: build/release/Testing/Temporary/LastTest.log }
