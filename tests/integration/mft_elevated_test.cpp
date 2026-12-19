@@ -19,6 +19,7 @@ TEST(MftElevated, AgreesWithDirectoryScan) {
         if (mft) { const auto f = fastScan("C:", v->rootId, {}, sink); EXPECT_TRUE(f.ok) << f.error; }
         else EXPECT_TRUE(scanTree("C:", v->rootId, {}, sink).complete());
         std::printf("%s: %zu entries in %.2f s\n", mft ? "MFT" : "directory scan", m.size(), std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        std::fflush(stdout);
         return m;
     };
     const auto a = run(true), b = run(false);
@@ -26,6 +27,7 @@ TEST(MftElevated, AgreesWithDirectoryScan) {
     for (const auto& [k, x] : b) { const auto it = a.find(k); if (it == a.end()) ++missing; else if (!(x.attributes & attr::Directory) && it->second.size != x.size) ++size; }
     for (const auto& [k, x] : a) if (!b.contains(k)) ++extra;
     std::printf("missing %zu, extra %zu, different size %zu\n", missing, extra, size);
+    std::fflush(stdout);
     // The disk is in use between the two runs, so a small difference is expected.
     EXPECT_LT(missing, b.size() / 500);
     EXPECT_LT(extra, b.size() / 500);

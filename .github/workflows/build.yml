@@ -41,7 +41,11 @@ jobs:
         env: { QT_QPA_PLATFORM: offscreen }
         run: |
           set PATH=%CD%\third_party\qt\bin;%PATH%
-          scripts\dev.cmd ctest --preset release --timeout 300
+          scripts\dev.cmd ctest --preset release --timeout 300 -E MftElevated
+      - name: Compare the fast NTFS scan with a directory scan of the real system drive
+        shell: cmd
+        timeout-minutes: 25
+        run: build\release\bin\a2_integration_tests.exe --gtest_filter=MftElevated.* --gtest_also_run_disabled_tests
       - name: Package
         shell: bash
         run: |
