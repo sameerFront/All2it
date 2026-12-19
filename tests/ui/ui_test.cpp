@@ -1,5 +1,9 @@
 // Interface tests with Qt Test. Windows are shown with WA_DontShowOnScreen, so nothing appears on the desktop.
 // Set A2_SHOTS to a folder to also write screenshots of every state.
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <QApplication>
 #include <QClipboard>
 #include <QDir>
@@ -325,12 +329,17 @@ private Q_SLOTS:
         QVERIFY(!GlobalHotkey::usable(QKeySequence("A")));
         QVERIFY(!GlobalHotkey::usable(QKeySequence("Shift+A")));
         QVERIFY(!GlobalHotkey::usable(QKeySequence()));
+#ifdef _WIN32
         // A combination already taken by another registration is reported, not silently ignored.
         QVERIFY(RegisterHotKey(nullptr, 77, MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_F23));
         GlobalHotkey h;
         QVERIFY(!h.set("Ctrl+Alt+Shift+F23"));
         UnregisterHotKey(nullptr, 77);
         QVERIFY(h.set("Ctrl+Alt+Shift+F23"));
+#else
+        GlobalHotkey h;
+        if (GlobalHotkey::supported() && QGuiApplication::platformName() != "offscreen") QVERIFY(h.set("Ctrl+Alt+Shift+F9"));
+#endif
     }
     void pausingShowsInTheStatus() {
         w_->action("pause")->trigger();
@@ -341,7 +350,7 @@ private Q_SLOTS:
     // The interface thread must stay free while a million rows arrive and while the index is being written to.
     void largeResultsDoNotBlock() {
         auto r = std::make_shared<SearchResponse>();
-        { const auto l = ctx_->index.read(); r->result.epoch = ctx_->index.epoch(); r->result.refs.assign(1'000'000, ctx_->index.findPath(files_->utf8() + "\\Projects")); }
+        { const auto l = ctx_->index.read(); r->result.epoch = ctx_->index.epoch(); r->result.refs.assign(1'000'000, ctx_->index.findPath(utf8(*files_ / L"Projects"))); }
         r->query = SearchService::prepare({});
         QElapsedTimer t;
         t.start();
@@ -352,7 +361,7 @@ private Q_SLOTS:
         qInfo() << "one million rows shown in" << ms << "ms";
         QVERIFY2(ms < 250, "too slow");
         std::atomic<bool> stop{false};
-        std::thread writer([&] { while (!stop) { auto w = ctx_->index.write(); w.touch(); Sleep(20); } });
+        std::thread writer([&] { while (!stop) { auto w = ctx_->index.write(); w.touch(); std::this_thread::sleep_for(std::chrono::milliseconds(20)); } });
         qint64 worst = 0;
         for (int i = 0; i < 60; ++i) { QElapsedTimer f; f.start(); w_->view().verticalScrollBar()->setValue(i * 4000); w_->view().viewport()->repaint(); QCoreApplication::processEvents(); worst = qMax(worst, f.elapsed()); }
         stop = true;

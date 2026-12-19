@@ -105,7 +105,7 @@ TEST(FileOps, CopyKeepsLinksDatesAndPermissions) {
     EXPECT_TRUE(r.failures.isEmpty());
     const auto copy = d / L"out" / L"src" / L"run.sh";
     EXPECT_EQ(std::filesystem::status(copy).permissions(), std::filesystem::perms(0750));
-    EXPECT_LT(std::chrono::abs(std::filesystem::last_write_time(copy) - old), std::chrono::seconds(2));
+    EXPECT_TRUE(std::chrono::abs(std::filesystem::last_write_time(copy) - old) < std::chrono::seconds(2));
     EXPECT_EQ(std::filesystem::read_symlink(d / L"out" / L"src" / L"link"), "run.sh");
 }
 TEST(FileOps, ReplaceMergesFolders) {
