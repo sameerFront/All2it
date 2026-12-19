@@ -2,6 +2,7 @@
 #include <QByteArray>
 #include <QHash>
 #include <QString>
+#include <filesystem>
 #include <QStringList>
 #include <QVector>
 
@@ -35,6 +36,7 @@ struct ContentSettings {
     int cpuPercent = 20;
     int memoryMB = 512;
     bool ocrImages = false;
+    bool meaning = false;  // search by meaning; needs the language model
 };
 
 struct Settings {
@@ -73,6 +75,7 @@ public:
     QString dir, message;
     bool portable = false;
     QString file(const QString& name) const { return dir + '/' + name; }
+    std::filesystem::path path(const QString& name) const;  // the same for the parts without Qt
 };
 
 class SettingsStore {

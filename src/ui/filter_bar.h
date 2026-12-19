@@ -20,13 +20,16 @@ public:
     const FilterState& state() const { return state_; }
     void setState(const FilterState& s);
     bool contentMode() const;
+    bool meaningMode() const;  // search by meaning; only offered when it is set up
+    void setMeaningMode(bool on);
+    void offerMeaning(bool on);
     void setContentMode(bool on);
     void editAdvanced();
     QToolButton* advancedButton() const { return more_; }
 
 Q_SIGNALS:
     void changed();
-    void modeChanged(bool content);
+    void modeChanged();
 
 private:
     struct Choice { QString label, value; };
@@ -34,7 +37,7 @@ private:
     void update();
     void changeTo(QString FilterState::*field, const QString& value);
     FilterState state_;
-    QToolButton *names_, *contents_, *more_, *reset_;
+    QToolButton *names_, *contents_, *meaning_, *more_, *reset_;
     struct Chip { QToolButton* button; QString title; QString FilterState::*field; QVector<Choice> choices; };
     QVector<Chip> chips_;
 };

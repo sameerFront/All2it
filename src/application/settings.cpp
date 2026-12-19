@@ -71,7 +71,7 @@ QByteArray Settings::toJson() const {
                                  {"extraFolders", array(indexing.extraFolders)}, {"excludedFolders", array(indexing.exclusions.folders)}, {"excludedExtensions", array(indexing.exclusions.extensions)},
                                  {"excludedNames", array(indexing.exclusions.namePatterns)}, {"skipHidden", indexing.exclusions.skipHidden}, {"skipSystem", indexing.exclusions.skipSystem}}},
         {"content", QJsonObject{{"enabled", content.enabled}, {"folders", array(content.folders)}, {"extensions", array(content.extensions)}, {"maxFileMB", content.maxFileMB}, {"maxPages", content.maxPages},
-                                {"timeoutSeconds", content.timeoutSeconds}, {"workers", content.workers}, {"cpuPercent", content.cpuPercent}, {"memoryMB", content.memoryMB}, {"ocrImages", content.ocrImages}}},
+                                {"timeoutSeconds", content.timeoutSeconds}, {"workers", content.workers}, {"cpuPercent", content.cpuPercent}, {"memoryMB", content.memoryMB}, {"ocrImages", content.ocrImages}, {"meaning", content.meaning}}},
         {"savedSearches", savedArray}, {"favorites", array(favorites)}, {"shortcuts", keys},
         {"layout", QJsonObject{{"geometry", b64(windowGeometry)}, {"state", b64(windowState)}, {"header", b64(headerState)}, {"splitter", b64(splitterState)}, {"quick", b64(quickGeometry)}}}};
     return QJsonDocument(root).toJson();
@@ -107,7 +107,7 @@ Settings Settings::fromJson(const QByteArray& json, bool* ok) {
     flag(ix, "skipHidden", s.indexing.exclusions.skipHidden); flag(ix, "skipSystem", s.indexing.exclusions.skipSystem);
 
     const QJsonObject c = o["content"].toObject();
-    flag(c, "enabled", s.content.enabled); flag(c, "ocrImages", s.content.ocrImages);
+    flag(c, "enabled", s.content.enabled); flag(c, "ocrImages", s.content.ocrImages); flag(c, "meaning", s.content.meaning);
     s.content.folders = strings(c["folders"]);
     if (c["extensions"].isArray()) s.content.extensions = strings(c["extensions"]);
     number(c, "maxFileMB", s.content.maxFileMB, 1, 1024); number(c, "maxPages", s.content.maxPages, 1, 10000); number(c, "timeoutSeconds", s.content.timeoutSeconds, 5, 600);
@@ -124,6 +124,14 @@ Settings Settings::fromJson(const QByteArray& json, bool* ok) {
     const QJsonObject l = o["layout"].toObject();
     s.windowGeometry = unb64(l["geometry"]); s.windowState = unb64(l["state"]); s.headerState = unb64(l["header"]); s.splitterState = unb64(l["splitter"]); s.quickGeometry = unb64(l["quick"]);
     return s;
+}
+
+std::filesystem::path DataLocation::path(const QString& name) const {
+#ifdef _WIN32
+    return file(name).toStdWString();
+#else
+    return QFile::encodeName(file(name)).toStdString();  // the wide form depends on the locale in some C++ libraries
+#endif
 }
 
 DataLocation DataLocation::detect(const QString& overrideDir) {

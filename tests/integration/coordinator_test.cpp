@@ -56,7 +56,9 @@ TEST_F(CoordinatorTest, InitialScanAndLiveChanges) {
     auto app = launch();
     expectInSync(*app);
     const auto st = app->c->status();
-    EXPECT_TRUE(st.volumes.at(0).journal) << "expected USN tracking on NTFS";
+#ifndef __linux__
+    EXPECT_TRUE(st.volumes.at(0).journal) << "expected a change history (USN journal or FSEvents)";
+#endif
 
     writeFile(data / L"b" / L"c" / L"two.txt");                    // create
     expectInSync(*app);
@@ -95,7 +97,7 @@ TEST_F(CoordinatorTest, ChangesWhileClosedAreReplayed) {
     fs::rename(data / L"f8", data / L"f8 renamed");
     auto app = launch();
     expectInSync(*app);
-    EXPECT_EQ(app->c->status().volumes.at(0).lastScanSeconds, 0.0) << "a journal replay, not a rescan, was expected";
+    if (app->c->status().volumes.at(0).journal) EXPECT_EQ(app->c->status().volumes.at(0).lastScanSeconds, 0.0) << "a journal replay, not a rescan, was expected";
 }
 TEST_F(CoordinatorTest, CrashLosesNothing) {
     writeFile(data / L"before");

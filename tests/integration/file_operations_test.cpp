@@ -159,7 +159,8 @@ TEST_F(Bulk, RulesProduceNames) {
     r = {}; r.useRegex = true; r.find = "(\\w+) (\\d)"; r.replace = "\\2-\\1"; r.letters = RenameRule::Case::Lower; r.extension = "jpeg";
     EXPECT_EQ(newNames(planRename(p, r)), (QStringList{"1-img.jpeg", "2-img.jpeg"}));
     r = {}; r.find = "1"; r.replace = "\\1";  // literal mode: backslashes are not references
-    EXPECT_FALSE(planRename(p, r)[0].problem.isEmpty());
+    EXPECT_EQ(planRename(p, r)[0].newName, "IMG \\1.JPG");
+    if (kWindows) EXPECT_FALSE(planRename(p, r)[0].problem.isEmpty());
     QString err; r = {}; r.useRegex = true; r.find = "(";
     EXPECT_TRUE(planRename(p, r, &err).isEmpty());
     EXPECT_FALSE(err.isEmpty());

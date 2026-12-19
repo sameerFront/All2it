@@ -19,8 +19,10 @@ namespace a2 {
 
 // The child restricts itself before it reads the first request (see sandbox.cpp) and reports whether that worked.
 bool WorkerProcess::start() {
+    static const auto ignored = signal(SIGPIPE, SIG_IGN);  // a worker that died shows as a failed write, not as a signal
+    (void)ignored;
     stop();
-    if (exe_.empty()) exe_ = posix::programFolder() / "All2itWorker";
+    if (exe_.empty()) exe_ = posix::programFolder() / program_;
     int in[2], out[2];
     if (pipe(in) != 0) return false;
     if (pipe(out) != 0) { ::close(in[0]); ::close(in[1]); return false; }
@@ -33,6 +35,8 @@ bool WorkerProcess::start() {
     const std::string exe = exe_.string(), memory = "--memory=" + std::to_string(limits_.memoryMB), cpu = "--cpu=" + std::to_string(limits_.cpuPercent);
     std::vector<char*> args{const_cast<char*>(exe.c_str()), const_cast<char*>(memory.c_str()), const_cast<char*>(cpu.c_str())};
     if (limits_.background) args.push_back(const_cast<char*>("--background"));
+    const std::string argument = argument_.string();
+    if (!argument.empty()) args.push_back(const_cast<char*>(argument.c_str()));
     args.push_back(nullptr);
     pid_t pid = 0;
     const int r = posix_spawn(&pid, exe.c_str(), &files, nullptr, args.data(), environ);

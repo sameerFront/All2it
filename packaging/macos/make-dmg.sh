@@ -14,12 +14,18 @@ for s in 16 32 128 256; do
 done
 iconutil -c icns "$set" -o "$app/Contents/Resources/all2it.icns"
 cp "$root"/LICENSE "$root"/licenses/* "$app/Contents/Resources/licenses/"
-"$root/third_party/qt/bin/macdeployqt" "$app" -executable="$app/Contents/MacOS/All2itWorker" -executable="$app/Contents/MacOS/a2cli" -verbose=1
-rm -rf "$app/Contents/PlugIns/sqldrivers" "$app/Contents/PlugIns/tls" "$app/Contents/PlugIns/networkinformation"
+embed=()
+if [ -e "$app/Contents/MacOS/All2itEmbed" ]; then
+  mkdir -p "$app/Contents/Frameworks"; cp -L "$root"/third_party/onnxruntime/lib/libonnxruntime.1*.dylib "$app/Contents/Frameworks/"
+  cp "$root/third_party/onnxruntime/LICENSE" "$app/Contents/Resources/licenses/ONNXRuntime-MIT.txt"; cp "$root/third_party/onnxruntime/ThirdPartyNotices.txt" "$app/Contents/Resources/licenses/ONNXRuntime-ThirdPartyNotices.txt"
+  embed=("-executable=$app/Contents/MacOS/All2itEmbed")
+fi
+"$root/third_party/qt/bin/macdeployqt" "$app" -executable="$app/Contents/MacOS/All2itWorker" -executable="$app/Contents/MacOS/a2cli" ${embed[@]+"${embed[@]}"} -libpath="$root/third_party/onnxruntime/lib" -verbose=1
+rm -rf "$app/Contents/PlugIns/sqldrivers" "$app/Contents/PlugIns/networkinformation"
 
 identity=${MACOS_SIGN_IDENTITY:--}; hardened=(); [ "$identity" != - ] && hardened=(--options runtime --timestamp)
 find "$app/Contents/PlugIns" "$app/Contents/Frameworks" -name '*.dylib' -exec codesign --force ${hardened[@]+"${hardened[@]}"} -s "$identity" {} +
-for f in "$app"/Contents/Frameworks/*.framework "$app/Contents/MacOS/All2itWorker" "$app/Contents/MacOS/a2cli" "$app"; do codesign --force ${hardened[@]+"${hardened[@]}"} -s "$identity" "$f"; done
+for f in "$app"/Contents/Frameworks/*.framework "$app/Contents/MacOS/All2itWorker" "$app/Contents/MacOS/a2cli" "$app"/Contents/MacOS/All2itEmbed* "$app"; do [ -e "$f" ] || continue; codesign --force ${hardened[@]+"${hardened[@]}"} -s "$identity" "$f"; done
 codesign --verify --deep --strict "$app"
 # Universal means everything inside is universal.
 while read -r f; do [ "$(lipo -archs "$f" | tr ' ' '\n' | sort | xargs)" = "arm64 x86_64" ] || { echo "not universal: $f"; exit 1; }; done < <(find "$app" -type f -perm -u+x -exec sh -c 'file -b "$1" | grep -q Mach-O && echo "$1"' _ {} \;)

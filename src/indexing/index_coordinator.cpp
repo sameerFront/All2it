@@ -495,9 +495,12 @@ bool IndexCoordinator::followDirectory(Worker& w) {
     auto lastScan = Clock::now();
     bool limited = false;
     for (;;) {
-        if (!changes.empty()) applyChanges(w, changes);
-        changes.clear();
-        if (const auto c = w.watcher->checkpoint(); c.journal) {
+        // While paused, reports are kept for later; a scan takes over if there are too many.
+        if (!paused_) {
+            if (!changes.empty()) applyChanges(w, changes);
+            changes.clear();
+        } else if (changes.size() > 1'000'000) return true;
+        if (const auto c = w.watcher->checkpoint(); c.journal && !paused_) {
             auto wr = index_.write();
             wr.volume(w.slot).journalId = c.journal;
             wr.volume(w.slot).nextUsn = c.next;

@@ -150,6 +150,17 @@ SearchResponse SearchService::execute(const SearchRequest& r, const std::atomic<
         };
     }
     res.result = executeSearch(index_, *res.query->root, o, runner_);
+    if (r.sort == SortKey::Relevance)
+        for (const auto& [node, keys] : content) {
+            if (node->mask != kAbout) continue;
+            std::unordered_map<std::uint64_t, std::size_t> place;  // look-ups by meaning return the best match first
+            for (std::size_t i = 0; i < keys.size(); ++i) place.emplace(keys[i].second * 64 + keys[i].first, i);
+            const auto l = index_.read();
+            if (index_.epoch() != res.result.epoch) break;
+            const auto at = [&](EntryRef e) { const auto it = place.find(index_.id(e) * 64 + index_.volume(e)); return it == place.end() ? keys.size() : it->second; };
+            std::stable_sort(res.result.refs.begin(), res.result.refs.end(), [&](EntryRef a, EntryRef b) { return at(a) < at(b); });
+            break;
+        }
     res.result.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (!res.result.cancelled && res.result.refs.size() <= kCacheMaxRefs && !res.query->usesContent()) {
         std::lock_guard l(cacheMutex_);

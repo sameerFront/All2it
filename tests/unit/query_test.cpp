@@ -63,7 +63,7 @@ TEST(Query, Fields) {
     EXPECT_EQ(p("is:hidden"), "attr:2");
     EXPECT_EQ(p("type:folder"), "folder");
     EXPECT_EQ(p("in:\"C:\\My Files\\\""), P("under:C:\\My Files"));
-    EXPECT_EQ(p("drive:d"), "under:d:");
+    EXPECT_EQ(p("drive:d"), kSep == '\\' ? "under:d:" : "under:d");
     EXPECT_EQ(p("src\\main"), P("path:src\\main"));
     EXPECT_EQ(p("C:\\Windows"), P("path:c:\\windows"));
     EXPECT_EQ(p("note:1"), "note:1");

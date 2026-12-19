@@ -199,6 +199,7 @@ QToolButton#chip:focus { border-color:@accent; }
 QToolButton#chip[active="true"] { background:@accentSoft; border-color:@accent; color:@text; }
 QToolButton#segment { border:1px solid @border; background:@surface; padding:3px 13px; border-radius:0; }
 QToolButton#segment[position="first"] { border-top-left-radius:13px; border-bottom-left-radius:13px; border-right:none; }
+QToolButton#segment[position="middle"] { border-right:none; }
 QToolButton#segment[position="last"] { border-top-right-radius:13px; border-bottom-right-radius:13px; }
 QToolButton#segment:checked { background:@accent; color:@onAccent; border-color:@accent; }
 QToolButton#segment:focus { border:1px solid @text; }

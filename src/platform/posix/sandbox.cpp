@@ -92,8 +92,8 @@ static bool denyNetworkAndPrograms() {
 bool enterSandbox(int memoryMB) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     limit(RLIMIT_CORE, 0);
-    // Address space, not memory in use: shared libraries alone reserve several hundred megabytes.
-    limit(RLIMIT_AS, (static_cast<rlim_t>(memoryMB) + 1024) << 20);
+    // Private writable memory. Not the address space: PDFium reserves many gigabytes of that without using them.
+    limit(RLIMIT_DATA, (static_cast<rlim_t>(memoryMB) + 256) << 20);
     prctl(PR_SET_DUMPABLE, 0);
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) return false;
     const bool files = denyWriting(), rest = denyNetworkAndPrograms();

@@ -10,6 +10,8 @@
 
 namespace a2 {
 
+inline constexpr std::uint16_t kAbout = 2;  // QueryNode::mask of a Content node that asks for a similar meaning
+
 struct QueryNode {
     enum class Type {
         All, And, Or, Not,

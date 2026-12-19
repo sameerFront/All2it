@@ -79,7 +79,7 @@ if(A2_BUILD_UI)
   set(CMAKE_AUTOMOC ON)
 
   # Content index and the host side of the worker: no Qt on Windows.
-  add_library(a2_content STATIC src/content/content_indexer.cpp src/content/content_store.cpp)
+  add_library(a2_content STATIC src/content/content_indexer.cpp src/content/content_store.cpp src/semantic/semantic_index.cpp)
   target_link_libraries(a2_content PUBLIC a2_engine)
 
   # Parsers of untrusted files. Linked into the sandboxed worker (and tests) only, never into the application.
@@ -94,14 +94,34 @@ if(A2_BUILD_UI)
 
   add_library(a2_ui STATIC
     src/ui/app_context.cpp src/ui/bulk_rename_dialog.cpp src/ui/command_palette.cpp src/ui/drawn_glyphs.cpp src/ui/filter_bar.cpp src/ui/format.cpp src/ui/hotkey.h
-    src/ui/main_window.cpp src/ui/main_window_commands.cpp src/ui/main_window_files.cpp src/ui/preview_panel.cpp src/ui/quick_window.cpp
+    src/ui/main_window.cpp src/ui/main_window_commands.cpp src/ui/main_window_files.cpp src/ui/model_panel.cpp src/ui/preview_panel.cpp src/ui/quick_window.cpp
     src/ui/results_model.cpp src/ui/results_view.cpp src/ui/search_field.cpp src/ui/settings_dialog.cpp src/ui/sidebar.cpp src/ui/theme.cpp src/ui/tools_window.cpp resources/all2it.qrc)
   set_target_properties(a2_ui PROPERTIES AUTORCC ON)
-  target_link_libraries(a2_ui PUBLIC a2_app Qt6::Widgets)
+  target_link_libraries(a2_ui PUBLIC a2_app Qt6::Widgets Qt6::Network)
 
   add_executable(All2it src/app/app_main.cpp src/app/single_instance.cpp src/app/single_instance.h)
   target_link_libraries(All2it PRIVATE a2_ui Qt6::Network)
   add_dependencies(All2it All2itWorker)
+
+  # Search by meaning needs ONNX Runtime (MIT License) in third_party/onnxruntime; without it the feature is left out.
+  find_path(A2_ORT_INCLUDE onnxruntime_cxx_api.h PATHS "${CMAKE_SOURCE_DIR}/third_party/onnxruntime/include" NO_DEFAULT_PATH)
+  find_library(A2_ORT_LIB onnxruntime PATHS "${CMAKE_SOURCE_DIR}/third_party/onnxruntime/lib" NO_DEFAULT_PATH)
+  if(A2_ORT_INCLUDE AND A2_ORT_LIB)
+    add_library(a2_embed STATIC src/semantic/embedder.cpp src/semantic/unigram_tokenizer.cpp)
+    target_include_directories(a2_embed SYSTEM PUBLIC "${A2_ORT_INCLUDE}")
+    target_link_libraries(a2_embed PUBLIC a2_options Qt6::Core "${A2_ORT_LIB}")
+    add_executable(All2itEmbed src/semantic/embed_main.cpp)
+    target_link_libraries(All2itEmbed PRIVATE a2_embed)
+    if(WIN32)
+      set_target_properties(All2itEmbed PROPERTIES WIN32_EXECUTABLE ON)
+      add_custom_command(TARGET All2itEmbed POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/onnxruntime/lib/onnxruntime.dll" "${CMAKE_BINARY_DIR}/bin")
+    else()
+      target_sources(All2itEmbed PRIVATE src/platform/posix/sandbox.cpp)
+    endif()
+    add_dependencies(All2it All2itEmbed)
+  else()
+    message(STATUS "Search by meaning is left out: third_party/onnxruntime is missing")
+  endif()
 
   if(WIN32)
     target_sources(a2_content PRIVATE src/platform/windows/worker_process.cpp)

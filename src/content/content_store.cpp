@@ -173,6 +173,7 @@ bool ContentStore::write(const std::vector<Document>& batch) {
         }
     }
     if (ok) ok = run(write_, "COMMIT");
+    ++version_;
     if (!ok) {
         const int code = sqlite3_errcode(write_);
         log::error("content.write_failed", {{"code", code}});
@@ -200,12 +201,14 @@ bool ContentStore::remove(const std::vector<std::pair<std::string, std::uint64_t
         }
     }
     if (ok) ok = run(write_, "COMMIT");
+    ++version_;
     if (!ok) run(write_, "ROLLBACK");
     return ok;
 }
 
 bool ContentStore::clear() {
     std::scoped_lock l(writeMutex_, readMutex_);
+    ++version_;
     return run(write_, "BEGIN; DROP TABLE body; DELETE FROM docs; DELETE FROM volumes; CREATE VIRTUAL TABLE body USING fts5(text, tokenize='a2'); COMMIT;") && run(write_, "VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
 }
 

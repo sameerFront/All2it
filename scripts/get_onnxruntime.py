@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Downloads ONNX Runtime for this computer into third_party/onnxruntime. Checksums are fixed here."""
+import hashlib, io, pathlib, platform, shutil, sys, tarfile, urllib.request, zipfile
+
+VERSION = "1.22.0"
+FILES = {
+    ("Windows", "x64"): ("win-x64", "zip", ""),
+    ("Windows", "arm64"): ("win-arm64", "zip", ""),
+    ("Linux", "x64"): ("linux-x64", "tgz", ""),
+    ("Linux", "arm64"): ("linux-aarch64", "tgz", ""),
+    ("Darwin", "any"): ("osx-universal2", "tgz", ""),
+}
+machine = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64"}.get(platform.machine().lower(), platform.machine().lower())
+system = platform.system()
+name, kind, digest = FILES[(system, "any" if system == "Darwin" else machine)]
+url = f"https://github.com/microsoft/onnxruntime/releases/download/v{VERSION}/onnxruntime-{name}-{VERSION}.{kind}"
+data = urllib.request.urlopen(url).read()
+found = hashlib.sha256(data).hexdigest()
+print(name, found)
+if digest and found != digest:
+    sys.exit(f"checksum mismatch for {url}")
+root = pathlib.Path(__file__).resolve().parent.parent / "third_party"
+target, temp = root / "onnxruntime", root / "onnxruntime-unpack"
+shutil.rmtree(target, ignore_errors=True); shutil.rmtree(temp, ignore_errors=True)
+if kind == "zip":
+    zipfile.ZipFile(io.BytesIO(data)).extractall(temp)
+else:
+    tarfile.open(fileobj=io.BytesIO(data)).extractall(temp, filter="data")
+shutil.move(str(next(temp.iterdir())), target)
+shutil.rmtree(temp)

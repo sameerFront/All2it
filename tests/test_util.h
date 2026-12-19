@@ -25,6 +25,12 @@ inline constexpr bool kWindows = true;
 inline constexpr bool kWindows = false;
 #endif
 
+#ifndef _WIN32
+// path / L"name" without the conversion of the C++ library, which depends on the locale.
+inline std::filesystem::path operator/(const std::filesystem::path& a, const wchar_t* b) { return a / std::filesystem::path(P(toUtf8(b))); }
+inline std::filesystem::path operator/(const std::filesystem::path& a, const std::wstring& b) { return a / b.c_str(); }
+#endif
+
 // Fresh directory under the system temp folder, removed at the end of the test.
 class TempDir {
 public:
@@ -36,11 +42,12 @@ public:
     }
     ~TempDir() { std::error_code ec; std::filesystem::remove_all(path_, ec); }
     const std::filesystem::path& path() const { return path_; }
-    std::filesystem::path operator/(std::wstring s) const {  // "a\\b" is a path on every system
-#ifndef _WIN32
-        for (wchar_t& c : s) if (c == L'\\') c = L'/';
-#endif
+    std::filesystem::path operator/(const std::wstring& s) const {  // "a\\b" is a path on every system
+#ifdef _WIN32
         return path_ / s;
+#else
+        return path_ / P(toUtf8(s));
+#endif
     }
     std::string utf8() const { return sys::fromPath(path_); }
 

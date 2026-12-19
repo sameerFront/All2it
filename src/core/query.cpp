@@ -297,7 +297,7 @@ private:
 
     static bool knownField(std::string_view f) {
         static constexpr std::string_view k[] = {"name",    "file", "path",     "in", "folder", "under", "ext", "size",   "modified", "dm",   "date",    "created",
-                                                 "dc",      "da",   "accessed", "is", "kind",   "type",  "attrib", "regex", "case",    "content", "startwith", "endwith", "drive"};
+                                                 "dc",      "da",   "accessed", "is", "kind",   "type",  "attrib", "regex", "case",    "content", "about", "startwith", "endwith", "drive"};
         return std::find(std::begin(k), std::end(k), f) != std::end(k);
     }
     static bool hasWildcard(const Token& t) { return !t.quoted && t.text.find_first_of("*?") != std::string::npos; }
@@ -362,6 +362,11 @@ private:
         if (f == "endwith") return wildcardTerm("*" + v.text, cs);
         if (f == "path") return pathTerm(v.text, cs);
         if (f == "content") return contentTerm(v);
+        if (f == "about") {
+            auto n = contentTerm(v);
+            n->mask = kAbout;
+            return n;
+        }
         if (f == "in" || f == "folder" || f == "under" || f == "drive") {
             auto n = node(Type::Under);
             n->text = v.text;

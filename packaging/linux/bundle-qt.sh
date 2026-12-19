@@ -5,7 +5,7 @@ qt=$(realpath "$1"); dest=$2
 mkdir -p "$dest/lib" "$dest/plugins"
 for p in platforms/libqxcb.so platforms/libqoffscreen.so platforms/libqwayland-generic.so platforms/libqwayland-egl.so \
          imageformats/libqjpeg.so imageformats/libqgif.so imageformats/libqico.so imageformats/libqsvg.so imageformats/libqwebp.so imageformats/libqtiff.so \
-         iconengines/libqsvgicon.so platformthemes/libqxdgdesktopportal.so platformthemes/libqgtk3.so \
+         tls/libqopensslbackend.so iconengines/libqsvgicon.so platformthemes/libqxdgdesktopportal.so platformthemes/libqgtk3.so \
          xcbglintegrations/libqxcb-glx-integration.so xcbglintegrations/libqxcb-egl-integration.so \
          wayland-shell-integration wayland-decoration-client wayland-graphics-integration-client; do
   [ -e "$qt/plugins/$p" ] || { echo "not in this Qt: $p"; continue; }

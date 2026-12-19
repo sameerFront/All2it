@@ -29,6 +29,7 @@
 #include "platform/shell.h"
 #include "ui/format.h"
 #include "ui/hotkey.h"
+#include "ui/model_panel.h"
 #include "ui/theme.h"
 
 namespace a2::ui {
@@ -385,6 +386,14 @@ QWidget* SettingsDialog::contentPage() {
     cpu_->setFixedWidth(200);
     workers_ = spin(tr("Files read at the same time"), 1, 8, c.workers, {});
     l->addLayout(f);
+    if (AppContext::meaningAvailable()) {
+        title(tr("Search by meaning"));
+        meaning_ = new QCheckBox(tr("Also find documents that match a description, in any wording (Arabic, English and about 90 more languages)"), w);
+        meaning_->setChecked(c.meaning);
+        l->addWidget(meaning_);
+        model_ = new ModelPanel(ctx_, w);
+        l->addWidget(model_);
+    }
     const ContentStatus& st = ctx_.contentStatus();
     l->addWidget(note(tr("%1 documents indexed, %2 waiting, %3 could not be read. The content index uses %4 on disk.")
                           .arg(formatCount(st.indexed), formatCount(st.pending), formatCount(st.failed), formatSize(st.databaseBytes)), w));
@@ -409,6 +418,7 @@ QWidget* SettingsDialog::contentPage() {
         m.exec();
         if (m.clickedButton() != yes || !ctx_.content()) return;
         ctx_.content()->clear();
+        if (ctx_.meaning()) ctx_.meaning()->clear();
         clear->setEnabled(false);
     });
     return w;
@@ -452,7 +462,7 @@ QWidget* SettingsDialog::privacyPage() {
     auto* l = new QVBoxLayout(w);
     l->setContentsMargins(0, 0, 0, 0);
     l->setSpacing(space::m);
-    l->addWidget(note(tr("All2it works entirely on this %1. It has no network features, sends no statistics and needs no account.").arg(shell::computerName()), w));
+    l->addWidget(note(tr("All2it works entirely on this %1. It sends no statistics and needs no account. It uses the network only if you press Download for the language model in the Contents settings.").arg(shell::computerName()), w));
     history_ = new QCheckBox(tr("Remember recent searches"), w);
     history_->setChecked(ctx_.settings.historyEnabled);
     l->addWidget(history_);
@@ -573,6 +583,7 @@ void SettingsDialog::save() {
     c.extensions.clear();
     for (QString e : contentExtensions_->toPlainText().split(separators, Qt::SkipEmptyParts)) { e = e.toLower().remove('.').remove('*'); if (!e.isEmpty() && !c.extensions.contains(e)) c.extensions << e; }
     c.ocrImages = ocr_->isChecked();
+    if (meaning_) c.meaning = meaning_->isChecked();
     c.maxFileMB = maxFile_->value();
     c.maxPages = maxPages_->value();
     c.timeoutSeconds = timeout_->value();

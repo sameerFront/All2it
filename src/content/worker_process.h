@@ -20,6 +20,8 @@ public:
     struct Reply { worker::Response head; std::string payload; };
 
     explicit WorkerProcess(Limits limits, std::filesystem::path executable = {}) : limits_(limits), exe_(std::move(executable)) {}
+    // Another program beside this one that speaks the same protocol, with one extra argument.
+    WorkerProcess(Limits limits, std::string program, std::filesystem::path argument) : limits_(limits), program_(std::move(program)), argument_(std::move(argument)) {}
     ~WorkerProcess() { stop(); }
     WorkerProcess(const WorkerProcess&) = delete;
     WorkerProcess& operator=(const WorkerProcess&) = delete;
@@ -34,6 +36,8 @@ private:
     bool start();
     Limits limits_;
     std::filesystem::path exe_;
+    std::string program_ = "All2itWorker";
+    std::filesystem::path argument_;
 #ifdef _WIN32
     win::UniqueHandle process_, job_, in_, out_;
 #else

@@ -177,7 +177,7 @@ void MainWindow::saveSearch() {
     const QString suggested = search_->text().trimmed().isEmpty() ? filters_->state().toQuery() : search_->text().trimmed();
     const QString name = QInputDialog::getText(this, tr("Save search"), tr("Name:"), QLineEdit::Normal, suggested, &ok).trimmed();
     if (!ok || name.isEmpty()) return;
-    const SavedSearch s{name, search_->text(), filters_->state(), filters_->contentMode(), search_->regex(), search_->caseSensitive(), search_->matchPath()};
+    const SavedSearch s{name, filters_->meaningMode() ? "about:\"" + search_->text().remove('"') + '"' : search_->text(), filters_->state(), filters_->contentMode(), search_->regex(), search_->caseSensitive(), search_->matchPath()};
     auto& all = ctx_.settings.saved;
     const auto same = std::find_if(all.begin(), all.end(), [&](const SavedSearch& x) { return x.name.compare(name, Qt::CaseInsensitive) == 0; });
     if (same != all.end()) *same = s;
