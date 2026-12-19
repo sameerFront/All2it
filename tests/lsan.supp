@@ -1,0 +1,4 @@
+# Process-lifetime caches of system libraries
+leak:libfontconfig
+leak:libglib-2.0
+leak:libdbus-1

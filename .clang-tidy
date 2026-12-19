@@ -1,0 +1,8 @@
+Checks: >
+  clang-analyzer-*,bugprone-*,concurrency-*,performance-*,misc-unused-*,modernize-use-override,modernize-use-nullptr,
+  cppcoreguidelines-slicing,cppcoreguidelines-virtual-class-destructor,
+  -bugprone-easily-swappable-parameters,-bugprone-narrowing-conversions,-bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-unchecked-optional-access,-concurrency-mt-unsafe,-performance-enum-size,-bugprone-exception-escape,
+  -performance-avoid-endl,-bugprone-empty-catch,-bugprone-switch-missing-default-case
+HeaderFilterRegex: 'src/(app|application|common|content|core|indexing|platform|semantic|storage|ui)/'
+WarningsAsErrors: 'bugprone-use-after-move,bugprone-dangling-handle,bugprone-infinite-loop,clang-analyzer-core.*,clang-analyzer-cplusplus.NewDelete*'

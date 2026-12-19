@@ -6,9 +6,9 @@ VERSION = "1.22.0"
 FILES = {
     ("Windows", "x64"): ("win-x64", "zip", ""),
     ("Windows", "arm64"): ("win-arm64", "zip", ""),
-    ("Linux", "x64"): ("linux-x64", "tgz", ""),
-    ("Linux", "arm64"): ("linux-aarch64", "tgz", ""),
-    ("Darwin", "any"): ("osx-universal2", "tgz", ""),
+    ("Linux", "x64"): ("linux-x64", "tgz", "8344d55f93d5bc5021ce342db50f62079daf39aaafb5d311a451846228be49b3"),
+    ("Linux", "arm64"): ("linux-aarch64", "tgz", "bb76395092d150b52c7092dc6b8f2fe4d80f0f3bf0416d2f269193e347e24702"),
+    ("Darwin", "any"): ("osx-universal2", "tgz", "cfa6f6584d87555ed9f6e7e8a000d3947554d589efe3723b8bfa358cd263d03c"),
 }
 machine = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64"}.get(platform.machine().lower(), platform.machine().lower())
 system = platform.system()

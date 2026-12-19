@@ -20,6 +20,7 @@ jobs:
       matrix:
         include:
           - { arch: x64, os: windows-2022, host: windows, qt: win64_msvc2022_64, dir: msvc2022_64 }
+          - { arch: arm64, os: windows-11-arm, host: windows_arm64, qt: win64_msvc2022_arm64, dir: msvc2022_arm64 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -45,7 +46,11 @@ jobs:
         run: |
           set PATH=%CD%\third_party\qt\bin;%PATH%
           scripts\dev.cmd ctest --preset release --timeout 300 -E MftElevated
+      - name: Test on exFAT and FAT32, with a drive that is removed and returns, and with a full disk
+        shell: pwsh
+        run: tests/windows/filesystems.ps1 build/release/bin
       - name: Compare the fast NTFS scan with a directory scan of the real system drive
+        if: matrix.arch == 'x64'
         shell: cmd
         timeout-minutes: 25
         run: build\release\bin\a2_integration_tests.exe --gtest_filter=MftElevated.* --gtest_also_run_disabled_tests
@@ -68,6 +73,84 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: "test-log-windows-${{ matrix.arch }}", path: build/release/Testing/Temporary/LastTest.log }
+
+  analysis:
+    name: Debug build, sanitizers and clang-tidy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Get build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build clang-18 clang-tidy-18 libsqlite3-dev zlib1g-dev libx11-dev libx11-xcb-dev libxcb1-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-3 fonts-dejavu-core > /dev/null
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: qt
+        with: { path: third_party/qt, key: "qt-${{ env.QT_VERSION }}-linux_gcc_64" }
+      - name: Get Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install --quiet aqtinstall==$AQT_VERSION
+          "$RUNNER_TEMP/venv/bin/python" -m aqt install-qt linux desktop $QT_VERSION linux_gcc_64 -m qtpdf --outputdir "$RUNNER_TEMP/qt"
+          mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" third_party/qt
+      - name: Get ONNX Runtime
+        run: python3 scripts/get_onnxruntime.py
+      - name: Debug build with address and undefined-behaviour sanitizers
+        run: CC=clang-18 CXX=clang++-18 cmake --preset unix-asan && cmake --build --preset unix-asan -- -k 0
+      - name: Tests under the sanitizers
+        env: { QT_QPA_PLATFORM: offscreen, ASAN_OPTIONS: "detect_leaks=1:new_delete_type_mismatch=1", LSAN_OPTIONS: "suppressions=${{ github.workspace }}/tests/lsan.supp", UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1", A2_SLOW: "1" }
+        run: |
+          build/unix-asan/bin/a2_unit_tests --gtest_brief=1
+          build/unix-asan/bin/a2_integration_tests --gtest_brief=1
+          build/unix-asan/bin/a2_app_tests --gtest_brief=1 --gtest_filter='-Worker.*:ContentIndexer.*:Ocr.*'
+      - name: Thread sanitizer on the engine
+        run: |
+          CC=clang-18 CXX=clang++-18 cmake --preset unix-debug -DA2_SANITIZE=thread -DA2_BUILD_UI=OFF && cmake --build --preset unix-debug -- -k 0
+          TSAN_OPTIONS=halt_on_error=0:exitcode=66 build/unix-debug/bin/a2_unit_tests --gtest_brief=1
+          TSAN_OPTIONS=halt_on_error=0:exitcode=66 build/unix-debug/bin/a2_integration_tests --gtest_brief=1
+      - name: clang-tidy
+        run: |
+          set -o pipefail
+          run-clang-tidy-18 -p build/unix-asan -quiet -j "$(nproc)" "$PWD/src/(app|application|common|content|core|indexing|platform|semantic|storage|ui)/.*" 2>/dev/null | grep -E "(warning|error):" | sort -u > tidy.txt || true
+          sed -E 's/.*\[([a-z0-9.,-]+)\]$/\1/' tidy.txt | sort | uniq -c | sort -rn; head -100 tidy.txt
+          ! grep -q "error:" tidy.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: clang-tidy, path: tidy.txt }
+
+  msvc-analysis:
+    name: MSVC static analysis and Debug build
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: third_party/qt, key: "qt-${{ env.QT_VERSION }}-win64_msvc2022_64" }
+      - name: Get Qt
+        shell: bash
+        run: |
+          [ -e third_party/qt/bin ] && exit 0
+          python -m pip install --quiet aqtinstall==$AQT_VERSION
+          python -m aqt install-qt windows desktop $QT_VERSION win64_msvc2022_64 -m qtpdf --outputdir "$RUNNER_TEMP/qt"
+          mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64" third_party/qt
+      - name: Analyse and build Debug
+        shell: cmd
+        run: scripts\dev.cmd cmake --preset analyze && scripts\dev.cmd cmake --build --preset analyze > analyze.txt
+      - name: Findings
+        if: always()
+        shell: bash
+        run: grep -oE "src.*warning C[0-9]+.*" analyze.txt | sort -u | tee findings.txt | head -80; echo "$(wc -l < findings.txt) findings"
+      - name: Tests of the Debug build
+        shell: cmd
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: |
+          set PATH=%CD%\third_party\qt\bin;%PATH%
+          scripts\dev.cmd ctest --test-dir build\analyze --output-on-failure --timeout 300 -E "MftElevated"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: msvc-analysis, path: findings.txt }
 
   linux:
     name: Linux ${{ matrix.arch }}

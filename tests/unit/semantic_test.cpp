@@ -1,5 +1,7 @@
 // With A2_MODEL set to a folder with the language model, also checks tokens and search quality in English and Arabic.
 #include <gtest/gtest.h>
+#include <QFile>
+#include <QList>
 #include <algorithm>
 #include "semantic/embedder.h"
 #include "semantic/semantic_index.h"
