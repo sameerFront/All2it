@@ -197,7 +197,10 @@ public:
         done_ = false;
         const auto t = Clock::now();
         if (!SendMessageW(target_, WM_COPYDATA, reinterpret_cast<WPARAM>(own_), reinterpret_cast<LPARAM>(&d))) return -1;
-        for (MSG m; !done_ && GetMessageW(&m, nullptr, 0, 0) > 0;) DispatchMessageW(&m);
+        for (MSG m; !done_;) {
+            if (MsgWaitForMultipleObjects(0, nullptr, FALSE, 10'000, QS_ALLINPUT) == WAIT_TIMEOUT) return -1;
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+        }
         const double r = ms(t);
         results = total_;
         return r;
@@ -220,7 +223,7 @@ private:
 static int compare(const FileIndex& ix, ParallelRunner& run) {
     Everything ev(L"a2cmp");
     if (!ev.running()) { std::puts("Everything (instance a2cmp) is not running; start it with scripts/compare_everything.ps1"); return 1; }
-    while (!ev.loaded()) Sleep(200);
+    for (int i = 0; !ev.loaded(); ++i) { if (i == 600) { std::puts("Everything did not finish loading the list"); return 1; } Sleep(200); }
     static const char* qs[] = {"e", "re", "report", "screenshot", "invoice final", "zqxjkv", "تقرير", "*.pdf", "ext:mp4", "ext:mp4 size:>1gb", "logo | draft", "report !.png", "regex:^img_\\d{4}\\.jpg$"};
     constexpr int rounds = 50;
     struct Row { std::vector<double> a, b; std::size_t na = 0, nb = 0; };
