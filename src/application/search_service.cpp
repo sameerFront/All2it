@@ -1,5 +1,6 @@
 #include "application/search_service.h"
 
+#include <algorithm>
 #include <unordered_map>
 
 #include "common/log.h"

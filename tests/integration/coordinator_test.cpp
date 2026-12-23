@@ -56,8 +56,10 @@ TEST_F(CoordinatorTest, InitialScanAndLiveChanges) {
     auto app = launch();
     expectInSync(*app);
     const auto st = app->c->status();
-#ifndef __linux__
-    EXPECT_TRUE(st.volumes.at(0).journal) << "expected a change history (USN journal or FSEvents)";
+#ifdef _WIN32
+    EXPECT_EQ(st.volumes.at(0).journal, st.volumes.at(0).fileSystem == "NTFS") << "only NTFS has a USN journal";
+#elif defined(__APPLE__)
+    if (!std::getenv("A2_DISK_IMAGE")) EXPECT_TRUE(st.volumes.at(0).journal) << "expected a change history (FSEvents)";  // new disk images have none
 #endif
 
     writeFile(data / L"b" / L"c" / L"two.txt");                    // create
@@ -208,6 +210,7 @@ TEST_F(CoordinatorTest, RootDisappearsAndReturns) {
     cfg.extraFolders = {utf8(data / L"disk")};
     auto app = launch(cfg);
     EXPECT_EQ(nameSet(app->index, "usb"), Set{"usb file.txt"});
+    writeFile(data / L"disk" / L"usb file.txt", "changed");  // reported only after the folder is gone; must not count as deleted
     fs::rename(data / L"disk", away / L"disk");
     EXPECT_TRUE(eventually([&] { return app->c->status().volumes.at(0).state == VolumeState::Offline; }));
     EXPECT_EQ(nameSet(app->index, "usb"), Set{"usb file.txt"}) << "entries of an offline drive are kept";

@@ -521,6 +521,16 @@ bool IndexCoordinator::followDirectory(Worker& w) {
     }
 }
 
+// A late report about a file on a drive that has just gone finds nothing, although nothing was deleted.
+static bool rootPresent(const sys::Volume& v) {
+#ifdef _WIN32
+    return sys::exists(v.root);
+#else
+    const auto r = sys::resolvePath(v.root);  // the folder a drive was mounted on can stay behind, but it is another folder
+    return r.status == sys::ResolvedFile::Status::Found && r.record.id == v.rootId;
+#endif
+}
+
 void IndexCoordinator::applyChanges(Worker& w, const std::vector<DirectoryWatcher::Change>& reports) {
     std::vector<EntryChange> changes;
     const auto rs = rules();
@@ -552,6 +562,7 @@ void IndexCoordinator::applyChanges(Worker& w, const std::vector<DirectoryWatche
         const std::string path = joinPath(parentPath, name);
         std::uint64_t id = syntheticId(parent, name);
         const sys::ResolvedFile f = sys::resolvePath(path);
+        if (f.status == sys::ResolvedFile::Status::Gone && !rootPresent(w.volume)) break;
         bool subtree = false;
         {
             auto wr = index_.write();

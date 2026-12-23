@@ -81,6 +81,7 @@ static int run(const std::vector<std::string>& args) {
             if (!countOnly && index.epoch() == r.result.epoch)
                 for (std::size_t i = 0; i < std::min(max, r.result.refs.size()); ++i) std::puts(index.path(r.result.refs[i]).c_str());
             std::fprintf(stderr, "%zu results in %.2f ms\n", r.result.refs.size(), r.result.milliseconds);
+            std::fflush(stdout);  // a pipe or file would otherwise get nothing until much later while watching
         }
         if (watch) std::this_thread::sleep_for(std::chrono::milliseconds(500));
     } while (watch);

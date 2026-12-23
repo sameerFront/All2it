@@ -4,7 +4,7 @@ import hashlib, io, pathlib, platform, shutil, sys, tarfile, urllib.request, zip
 
 VERSION = "1.22.0"
 FILES = {
-    ("Windows", "x64"): ("win-x64", "zip", ""),
+    ("Windows", "x64"): ("win-x64", "zip", "174c616efc0271194488642a72f1a514e01487da4dfe84c49296d66e40ebe0da"),
     ("Windows", "arm64"): ("win-arm64", "zip", ""),
     ("Linux", "x64"): ("linux-x64", "tgz", "8344d55f93d5bc5021ce342db50f62079daf39aaafb5d311a451846228be49b3"),
     ("Linux", "arm64"): ("linux-aarch64", "tgz", "bb76395092d150b52c7092dc6b8f2fe4d80f0f3bf0416d2f269193e347e24702"),

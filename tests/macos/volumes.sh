@@ -7,7 +7,7 @@ for fs in APFS HFS+ ExFAT; do
   hdiutil create -size 200m -fs "$fs" -volname "a2$fs" "$work/$fs.dmg" -quiet; mkdir -p "$work/$fs"
   hdiutil attach "$work/$fs.dmg" -mountpoint "$work/$fs" -nobrowse -quiet
   filter='*'; [ "$fs" = ExFAT ] && filter='Scanner.SeesTheSame*:CoordinatorTest.*-*HardLink*:*Links*'
-  echo "== $fs"; TMPDIR=$work/$fs "$bin/a2_integration_tests" --gtest_brief=1 --gtest_filter="$filter" || failed=1
+  echo "== $fs"; A2_DISK_IMAGE=1 TMPDIR=$work/$fs "$bin/a2_integration_tests" --gtest_brief=1 --gtest_filter="$filter" || failed=1
 done
 m=$work/APFS; echo x > "$m/holiday.jpg"
 "$bin/a2cli" --index "$work/i" --root "$m" --watch holiday > "$work/watch.log" 2>&1 & pid=$!
