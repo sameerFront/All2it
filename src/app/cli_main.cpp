@@ -72,7 +72,7 @@ static int run(const std::vector<std::string>& args) {
 
     SearchService search(index, [](auto) {});
     std::uint64_t shown = 0;
-    do {
+    for (;;) {
         if (index.version() != shown) {
             const auto r = search.runNow(req);
             shown = r.result.version;
@@ -83,8 +83,9 @@ static int run(const std::vector<std::string>& args) {
             std::fprintf(stderr, "%zu results in %.2f ms\n", r.result.refs.size(), r.result.milliseconds);
             std::fflush(stdout);  // a pipe or file would otherwise get nothing until much later while watching
         }
-        if (watch) std::this_thread::sleep_for(std::chrono::milliseconds(500));
-    } while (watch);
+        if (!watch) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    }
     coordinator.stop();
     return 0;
 }

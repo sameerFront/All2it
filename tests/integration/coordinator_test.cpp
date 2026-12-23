@@ -91,6 +91,19 @@ TEST_F(CoordinatorTest, FolderMovedInFromOutsideBringsItsContents) {
     fs::rename(data / L"box", outside / L"box");
     expectInSync(*app);
 }
+TEST_F(CoordinatorTest, FolderReplacedByAnotherOfTheSameName) {
+    TempDir outside;
+    writeFile(data / L"box" / L"old.txt");
+    writeFile(data / L"box" / L"both" / L"same.txt");
+    writeFile(data / L"box" / L"only old" / L"deep" / L"x.txt");
+    writeFile(data / L"box beside" / L"stays.txt");
+    writeFile(outside / L"box" / L"new.txt");
+    writeFile(outside / L"box" / L"both" / L"same.txt");
+    auto app = launch();
+    fs::rename(data / L"box", outside / L"away");
+    fs::rename(outside / L"box", data / L"box");
+    expectInSync(*app);
+}
 TEST_F(CoordinatorTest, ChangesWhileClosedAreReplayed) {
     for (int i = 0; i < 50; ++i) writeFile(data / (L"f" + std::to_wstring(i)));
     { auto app = launch(); expectInSync(*app); app->c->stop(true); }

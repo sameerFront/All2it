@@ -34,8 +34,13 @@ jobs:
         shell: bash
         run: |
           python -m pip install --quiet aqtinstall==$AQT_VERSION
-          python -m aqt install-qt ${{ matrix.host }} desktop ${{ matrix.version }} ${{ matrix.qt }} -m qtpdf --outputdir "$RUNNER_TEMP/qt"
+          python -m aqt install-qt ${{ matrix.host }} desktop ${{ matrix.version }} ${{ matrix.qt }} ${{ matrix.arch == 'x64' && '-m qtpdf' || '' }} --outputdir "$RUNNER_TEMP/qt"
           mkdir -p third_party && mv "$RUNNER_TEMP/qt/${{ matrix.version }}/${{ matrix.dir }}" third_party/qt
+          if [ ${{ matrix.arch }} = arm64 ]; then  # aqtinstall 3.3.0 looks for this module in the wrong folder
+            curl -sSfL -o "$RUNNER_TEMP/qtpdf.7z" https://download.qt.io/online/qtsdkrepository/windows_arm64/extensions/qtpdf/693/msvc2022_arm64/extensions.qtpdf.693.win64_msvc2022_arm64/6.9.3-0-202509261208qtpdf-Windows-Windows_11_23H2-MSVC2022-Windows-Windows_11_23H2-AARCH64.7z
+            echo "cda298e273b25a9f34e23cb9a72cefda5ddd2aad1ac95e216516ddfd094ea846  $RUNNER_TEMP/qtpdf.7z" | sha256sum -c
+            7z x "$RUNNER_TEMP/qtpdf.7z" -othird_party/qt -y > /dev/null; ls third_party/qt third_party/qt/bin/Qt6Pdf.dll
+          fi
       - name: Get ONNX Runtime
         shell: bash
         run: python3 scripts/get_onnxruntime.py || python scripts/get_onnxruntime.py
@@ -128,7 +133,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -o pipefail
-          run-clang-tidy-18 -p build/unix-asan -quiet -j "$(nproc)" "$PWD/src/(app|application|common|content|core|indexing|platform|semantic|storage|ui)/.*" 2>/dev/null | grep -E "(warning|error):" | sort -u > tidy.txt || true
+          run-clang-tidy-18 -p build/unix-asan -quiet -j "$(nproc)" "$PWD/src/(app|application|common|content|core|indexing|platform|semantic|storage|ui)/.*" 2>/dev/null | grep -E "/src/.*(warning|error):" | grep -v third_party | sort -u > tidy.txt || true
           sed -E 's/.*\[([a-z0-9.,-]+)\]$/\1/' tidy.txt | sort | uniq -c | sort -rn; head -100 tidy.txt
           ! grep -q "error:" tidy.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -248,11 +253,13 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           images_deb="ubuntu:24.04 debian:trixie"; [ ${{ matrix.arch }} = x86_64 ] && images_deb="ubuntu:22.04 $images_deb"
-          for i in $images_deb; do echo "== $i"; docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/tests/linux:/t:ro" $i /t/package.sh /dist/$(basename dist/*.deb); done
-          for i in fedora:latest opensuse/tumbleweed; do echo "== $i"; docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/tests/linux:/t:ro" $i sh /t/package.sh /dist/$(basename dist/*.rpm); done
+          use() { log="$RUNNER_TEMP/$(echo $1 | tr /: __).log"; docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/tests/linux:/t:ro" $1 sh /t/package.sh /dist/$(basename dist/*.$2) > "$log" 2>&1 && r=0 || r=$?; echo "== $1"; tail -n 15 "$log"; return $r; }
+          jobs=""; for i in $images_deb; do use $i deb & jobs="$jobs $!"; done; for i in fedora:latest opensuse/tumbleweed; do use $i rpm & jobs="$jobs $!"; done
+          failed=0; for j in $jobs; do wait $j || failed=1; done
           mkdir -p "$RUNNER_TEMP/d"; echo '{"welcomeShown":true}' > "$RUNNER_TEMP/d/settings.json"
-          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen dist/*.AppImage --data-dir "$RUNNER_TEMP/d" --background & sleep 10
-          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen dist/*.AppImage --data-dir "$RUNNER_TEMP/d" --exit; wait %1
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen dist/*.AppImage --data-dir "$RUNNER_TEMP/d" --background & app=$!; sleep 10
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen dist/*.AppImage --data-dir "$RUNNER_TEMP/d" --exit; wait $app
+          exit $failed
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "linux-${{ matrix.arch }}", path: dist/*, if-no-files-found: error }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

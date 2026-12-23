@@ -87,7 +87,7 @@ const Row* ResultsModel::row(int r) const {
     if (type == typeNames_.constEnd()) type = typeNames_.insert(row->isFolder() ? QStringLiteral("/") : row->extension, shell::typeName(row->extension, row->isFolder()));
     row->typeName = *type;
     cache_.insert(r, row);
-    return row;
+    return row;  // NOLINT(clang-analyzer-cplusplus.NewDelete): the cache holds thousands of rows of cost 1, so it never drops the one just added
 }
 
 const QPixmap& ResultsModel::icon(const Row& r, qreal dpr) const {
@@ -224,7 +224,7 @@ void ResultsModel::remember(const QList<int>& rows) {
             r.folder = QString::fromStdWString(toWide(ctx_.index.parentPath(e)));
             r.fileId = ctx_.index.id(e);
             r.volume = ctx_.index.volume(e);
-            keep.insert(e, std::move(r));
+            keep.insert(e, r);
         }
     }
     remembered_ = std::move(keep);

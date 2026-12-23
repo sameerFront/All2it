@@ -96,6 +96,7 @@ private:
 #endif
     bool followDirectory(Worker& w);
     void applyChanges(Worker& w, const std::vector<DirectoryWatcher::Change>& reports);
+    void removeStale(Worker& w, const std::vector<std::uint64_t>& folders, std::vector<EntryChange>& changes);
     void indexSubtree(Worker& w, const std::string& path, std::uint64_t id, std::vector<EntryChange>& changes);
     bool waitFor(Worker& w, std::chrono::milliseconds t);  // false: time to stop
     void setState(Worker& w, VolumeState s, std::string message = {});

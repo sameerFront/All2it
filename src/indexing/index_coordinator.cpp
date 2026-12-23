@@ -324,7 +324,7 @@ void IndexCoordinator::workerMain(Worker& w) {
                 if (w.rescan || paused_) continue;
                 break;  // volume gone; maintenance restarts the worker when the drive returns
             }
-            needScan = mft = false;
+            mft = false;
         } else {
             setState(w, VolumeState::Ready);
         }
@@ -531,10 +531,35 @@ static bool rootPresent(const sys::Volume& v) {
 #endif
 }
 
+// Removes what is below the given folders but was not found when they were read again.
+void IndexCoordinator::removeStale(Worker& w, const std::vector<std::uint64_t>& folders, std::vector<EntryChange>& changes) {
+    std::unordered_set<std::uint64_t> found;
+    for (const auto& c : changes) if (!c.removed) found.insert(c.id);
+    auto wr = index_.write();
+    enum : std::uint8_t { Unknown, Inside, Outside };
+    std::vector<std::uint8_t> where(index_.slots(), Unknown);
+    for (const auto id : folders) if (const EntryRef e = index_.findDirectory(w.slot, id); e != kNoEntry) where[e] = Inside;
+    std::vector<bool> keep(index_.slots(), true);
+    std::vector<EntryRef> way;
+    for (EntryRef e = 0; e < index_.slots(); ++e) {
+        if (!index_.visible(e) || index_.volume(e) != w.slot || index_.parent(e) == kNoEntry) continue;
+        way.clear();
+        EntryRef p = index_.parent(e);
+        while (p != kNoEntry && where[p] == Unknown) { way.push_back(p); p = index_.parent(p); }
+        const std::uint8_t is = p == kNoEntry ? std::uint8_t{Outside} : where[p];
+        for (const EntryRef d : way) where[d] = is;
+        if (is != Inside || found.contains(index_.id(e))) continue;
+        keep[e] = false;
+        changes.push_back({w.slot, index_.id(e), true});
+    }
+    wr.removeUnseen(w.slot, keep);
+}
+
 void IndexCoordinator::applyChanges(Worker& w, const std::vector<DirectoryWatcher::Change>& reports) {
     std::vector<EntryChange> changes;
     const auto rs = rules();
     std::unordered_set<std::string> done;
+    std::vector<std::uint64_t> replaced;  // folders already known that were reported as new
     for (std::size_t n = 0; n < reports.size() && !w.stop; ++n) {
         const auto& c = reports[n];
         const std::string key = std::to_string(c.parentId) + (c.newDirectory ? "+" : "|") + c.path;
@@ -573,15 +598,20 @@ void IndexCoordinator::applyChanges(Worker& w, const std::vector<DirectoryWatche
                 rec.name = f.name.empty() ? std::string_view(name) : std::string_view(f.name);
                 rec.parentId = parent;
                 rec.id = id = syntheticId(parent, rec.name);
-                // A new folder may have replaced another one of the same name, so what was below it does not count any more.
-                if (c.newDirectory && rec.isDirectory()) wr.removeId(w.slot, id);
-                subtree = rec.isDirectory() && index_.findDirectory(w.slot, id) == kNoEntry;
+                const bool known = index_.findDirectory(w.slot, id) != kNoEntry;
+                if (c.newDirectory && rec.isDirectory()) {
+                    // It may have replaced another folder of the same name. What is there stays searchable while it is read again.
+                    if (known) replaced.push_back(id);
+                    else wr.removeId(w.slot, id);  // it was a file
+                }
+                subtree = rec.isDirectory() && (!known || c.newDirectory);
                 wr.upsert(w.slot, rec, FileIndex::Links::Sole);
                 changes.push_back({w.slot, id, false});
             }
         }
         if (subtree) indexSubtree(w, path, id, changes);
     }
+    if (!replaced.empty() && !w.stop && rootPresent(w.volume)) removeStale(w, replaced, changes);
     if (listener_ && !changes.empty()) listener_(changes);
 }
 

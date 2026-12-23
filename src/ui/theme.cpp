@@ -26,7 +26,7 @@ Tokens dark() {
 // Draws the glyph at whatever size and scale factor is asked for, so icons stay sharp on every monitor.
 class GlyphEngine : public QIconEngine {
 public:
-    GlyphEngine(Glyph g, QColor c) : g_(g), c_(std::move(c)) {}
+    GlyphEngine(Glyph g, QColor c) : g_(g), c_(c) {}
     void paint(QPainter* p, const QRect& r, QIcon::Mode mode, QIcon::State) override {
         const Tokens& t = Theme::t();
         QColor c = c_.isValid() ? c_ : t.text;

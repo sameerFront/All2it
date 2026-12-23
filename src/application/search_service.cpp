@@ -159,6 +159,7 @@ SearchResponse SearchService::execute(const SearchRequest& r, const std::atomic<
             const auto l = index_.read();
             if (index_.epoch() != res.result.epoch) break;
             const auto at = [&](EntryRef e) { const auto it = place.find(index_.id(e) * 64 + index_.volume(e)); return it == place.end() ? keys.size() : it->second; };
+            // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): mistaken about the captured structured binding
             std::stable_sort(res.result.refs.begin(), res.result.refs.end(), [&](EntryRef a, EntryRef b) { return at(a) < at(b); });
             break;
         }
