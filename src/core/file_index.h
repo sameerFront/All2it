@@ -112,6 +112,12 @@ public:
     // ---- change notification ----
     std::uint64_t version() const { return version_.load(std::memory_order_acquire); }
     std::uint64_t epoch() const { return epoch_.load(std::memory_order_acquire); }  // changes when EntryRefs are renumbered
+    // The present number of an entry known from `epoch`. kNoEntry if it was removed, or if that epoch is too long ago.
+    EntryRef renumbered(EntryRef e, std::uint64_t epoch) const {
+        const auto now = this->epoch();
+        if (epoch == now) return e;
+        return epoch + 1 == now && e < moved_.size() ? moved_[e] : kNoEntry;
+    }
 
     // ---- writing ----
     class Writer {
@@ -147,6 +153,7 @@ public:
     // Drops tombstones and puts names back in entry order once either affects more than `ratio` of the index.
     // Returns true when entries were renumbered.
     bool compact(double ratio = 0.25);
+    void forgetOldNumbers();  // frees what renumbered() needs, once everyone has had time to search again
 
 private:
     friend class IndexStore;
@@ -177,6 +184,7 @@ private:
     std::vector<std::uint64_t> ids_;
     std::unordered_map<EntryRef, std::uint64_t> bigSizes_;
     std::vector<bool> chunkDirty_;
+    std::vector<EntryRef> moved_;  // old number -> new number of the latest compaction
     std::vector<EntryRef> dirs_;
 
     std::vector<std::uint32_t> hash_;  // open addressing, kEmpty / kGone markers

@@ -474,9 +474,16 @@ bool FileIndex::compact(double ratio) {
     shrink(nameOff_); shrink(parent_); shrink(size_); shrink(mtime_); shrink(ctime_); shrink(atime_); shrink(rank_);
     shrink(ext_); shrink(attr_); shrink(vf_); shrink(ids_);
     rebuildDerived();
+    moved_ = std::move(map);
     epoch_.fetch_add(1, std::memory_order_acq_rel);
     version_.fetch_add(1, std::memory_order_acq_rel);
     return true;
+}
+
+void FileIndex::forgetOldNumbers() {
+    std::unique_lock writer(writerMutex_);
+    std::unique_lock l(lock_);
+    moved_ = {};
 }
 
 // Recomputes everything that is not stored: hash table, directory list, counters and chunk flags.

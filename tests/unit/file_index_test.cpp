@@ -124,7 +124,13 @@ TEST(FileIndex, CompactionRenumbersAndKeepsContent) {
     for (int i = 0; i < 1000; ++i) ids.push_back(t.file(1, "f" + std::to_string(i)));
     { auto w = t.ix.write(); for (int i = 0; i < 900; ++i) w.removeId(t.vol, ids[static_cast<std::size_t>(i)]); }
     const auto epoch = t.ix.epoch();
+    const EntryRef kept = t.ix.findAll(t.vol, ids[950]).at(0), gone = t.ix.slots() > 5 ? EntryRef{5} : kNoEntry;
+    EXPECT_EQ(t.ix.renumbered(kept, epoch), kept);
     EXPECT_TRUE(t.ix.compact());
+    EXPECT_EQ(t.ix.name(t.ix.renumbered(kept, epoch)), "f950");
+    EXPECT_EQ(t.ix.renumbered(gone, epoch), kNoEntry);
+    t.ix.forgetOldNumbers();
+    EXPECT_EQ(t.ix.renumbered(kept, epoch), kNoEntry);
     EXPECT_NE(t.ix.epoch(), epoch);
     EXPECT_EQ(t.ix.slots(), 101u);
     EXPECT_EQ(names(t.ix, "f999"), std::vector<std::string>{"f999"});

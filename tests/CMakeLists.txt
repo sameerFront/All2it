@@ -35,5 +35,5 @@ if(A2_BUILD_UI)
   target_include_directories(a2_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_definitions(a2_ui_tests PRIVATE A2_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
   add_dependencies(a2_ui_tests All2itWorker a2_runtime)
-  add_test(NAME a2_ui_tests COMMAND a2_ui_tests)
+  add_test(NAME a2_ui_tests COMMAND a2_ui_tests -o ui_tests.txt,txt -o -,txt)  # a Windows program without console may print nothing
 endif()

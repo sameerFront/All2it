@@ -174,7 +174,7 @@ jobs:
         env: { QT_QPA_PLATFORM: offscreen }
         run: |
           set PATH=%CD%\third_party\qt\bin;%PATH%
-          scripts\dev.cmd ctest --test-dir build\analyze --output-on-failure --timeout 300 -E "MftElevated"
+          scripts\dev.cmd ctest --test-dir build\analyze --output-on-failure --timeout 300 -E "MftElevated" || (findstr /C:"FAIL" /C:"Actual" /C:"Expected" /C:"location" build\analyze\tests\ui_tests.txt & exit 1)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: msvc-analysis, path: findings.txt }

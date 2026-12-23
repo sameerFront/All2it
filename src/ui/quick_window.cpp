@@ -133,11 +133,11 @@ QVector<QuickWindow::Hit> QuickWindow::collect(const ResponsePtr& r, int max, bo
     QVector<Hit> out;
     const auto l = ctx_.index.read();
     const FileIndex& ix = ctx_.index;
-    if (ix.epoch() != r->result.epoch) return out;
     const auto text = [](std::string_view v) { return QString::fromStdWString(toWide(v)); };
-    for (EntryRef e : r->result.refs) {
+    for (const EntryRef old : r->result.refs) {
         if (out.size() >= max) break;
-        if (!ix.alive(e) || ix.volumeInfo(ix.volume(e)).state == VolumeState::Offline) continue;
+        const EntryRef e = ix.renumbered(old, r->result.epoch);
+        if (e == kNoEntry || !ix.alive(e) || ix.volumeInfo(ix.volume(e)).state == VolumeState::Offline) continue;
         Hit h{text(ix.name(e)), text(ix.parentPath(e)), text(ix.path(e)), text(ix.extensionText(ix.extension(e))), ix.isDirectory(e), apps};
         if (apps) {
             h.name = shell::appName(h.path, h.name);

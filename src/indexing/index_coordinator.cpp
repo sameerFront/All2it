@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <ctime>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -168,6 +169,7 @@ void IndexCoordinator::maintenance() {
     auto mask = sys::mountSignature();
     bool wasIndexing = false;
     unsigned ticks = 0;
+    std::optional<Clock::time_point> renumbered;
     for (;;) {
         bool changed;
         std::chrono::minutes saveInterval;
@@ -188,7 +190,8 @@ void IndexCoordinator::maintenance() {
         if (!indexing || ++ticks % 5 == 0) index_.refreshRanks(rankRunner_);  // sorting names is wasted effort while a scan adds thousands per tick
         const bool justFinished = wasIndexing && !indexing;
         wasIndexing = indexing;
-        if (std::unique_lock renumber(renumbering_, std::try_to_lock); renumber) index_.compact(justFinished ? 0.1 : 0.25);
+        if (std::unique_lock renumber(renumbering_, std::try_to_lock); renumber && index_.compact(justFinished ? 0.1 : 0.25)) renumbered = Clock::now();
+        if (renumbered && Clock::now() - *renumbered > 1min) { index_.forgetOldNumbers(); renumbered.reset(); }
         if (justFinished || (Clock::now() - lastSave > saveInterval && index_.version() != savedVersion_ && !indexing)) {
             if (justFinished) index_.refreshRanks(rankRunner_, true);
             saveNow();

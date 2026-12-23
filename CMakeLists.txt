@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(All2it VERSION 0.1.0 LANGUAGES C CXX)
-set(A2_VERSION_TEXT "${PROJECT_VERSION}-beta.1")  # what users see; tags are v${A2_VERSION_TEXT}
+set(A2_VERSION_TEXT "${PROJECT_VERSION}-beta.2")  # what users see; tags are v${A2_VERSION_TEXT}
 
 option(A2_BUILD_UI "Build the Qt desktop application and content subsystem" ON)
 option(A2_BUILD_TESTS "Build tests and benchmarks" ON)

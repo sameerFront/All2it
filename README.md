@@ -13,15 +13,18 @@ Get it from the [releases page](https://github.com/sameerFront/All2it/releases).
 | System | Package |
 |---|---|
 | Windows 10 (1809+) and 11, x64 | `.msi` installer or `-portable.zip` |
-| Linux and macOS | in development |
+| Windows 11 on ARM | `.msi` installer or `-portable.zip` |
+| macOS 12+, Apple and Intel processors | `.dmg` |
+| Linux, x86_64 and ARM | `.deb`, `.rpm` or `.AppImage` |
 
-The packages are not code-signed yet, so Windows SmartScreen shows a warning on first start. Compare the file with `SHA256SUMS.txt` if you want to be sure it is ours.
+The packages are not code-signed yet, so Windows and macOS show a warning on first start. The [release notes](https://github.com/sameerFront/All2it/releases) say how to open them. Compare the file with `SHA256SUMS.txt` if you want to be sure it is ours.
 
 ## What it does
 
 - **Instant search** by name or path, with `AND`/`OR`/`NOT`, wildcards, regular expressions and [filters](docs/QUERY_SYNTAX.md) for size, date, kind, folder and attributes
 - **Always up to date**: follows file changes as they happen, without administrator rights
-- **Search inside documents** (optional): text, source code, PDF, Word, Excel, PowerPoint, and pictures through the text recognition built into Windows
+- **Search inside documents** (optional): text, source code, PDF, Word, Excel, PowerPoint, and, on Windows, pictures through its built-in text recognition
+- **Search by meaning** (optional): describe what a document is about, in many languages; the language model runs on your computer
 - **Work with the results**: open, copy, move, rename in bulk with a preview, recycle, export
 - **Quick search** from anywhere with a keyboard shortcut, saved searches, favorites, command palette
 - **Tools**: disk usage, duplicates, large, old and empty items, similar names and pictures
@@ -37,7 +40,7 @@ Measured on one laptop (Core i7-14700HX, 16 GB, NVMe) with 2.95 million real fil
 
 ## Privacy
 
-No account, no telemetry, no network access. The index lives in your user profile, or beside the program in the portable edition. Document readers run in a separate restricted process. See [docs/PRIVACY.md](docs/PRIVACY.md).
+No account, no telemetry, and no file names or contents leave your computer. The only network connection is the download of the language model for search by meaning, if you ask for it. The index lives in your user profile, or beside the program in the portable edition. Document readers run in a separate restricted process. See [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Build
 

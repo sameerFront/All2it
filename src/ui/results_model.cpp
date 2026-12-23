@@ -65,11 +65,9 @@ const Row* ResultsModel::row(int r) const {
         return nullptr;
     }
     const FileIndex& ix = ctx_.index;
-    if (ix.epoch() != response_->result.epoch) {
-        QMetaObject::invokeMethod(const_cast<ResultsModel*>(this), &ResultsModel::stale, Qt::QueuedConnection);
-        return nullptr;
-    }
-    const EntryRef e = response_->result.refs[static_cast<std::size_t>(r)];
+    const EntryRef e = ix.renumbered(response_->result.refs[static_cast<std::size_t>(r)], response_->result.epoch);
+    if (ix.epoch() != response_->result.epoch) QMetaObject::invokeMethod(const_cast<ResultsModel*>(this), &ResultsModel::stale, Qt::QueuedConnection);
+    if (e == kNoEntry) return nullptr;
     auto* row = new Row;
     const auto text = [](std::string_view v) { return QString::fromStdWString(toWide(v)); };
     row->name = text(ix.name(e));
@@ -179,14 +177,12 @@ QStringList ResultsModel::paths(const QList<int>& rows) const {
     QStringList out;
     if (!response_) return out;
     const auto l = ctx_.index.read();
-    if (ctx_.index.epoch() != response_->result.epoch) {  // renumbered; the new result arrives in a moment
-        for (int r : rows) if (const auto it = remembered_.constFind(response_->result.refs[static_cast<std::size_t>(r)]); it != remembered_.cend()) out << it->path();
-        return out;
-    }
     out.reserve(rows.size());
     for (int r : rows) {
-        const EntryRef e = response_->result.refs[static_cast<std::size_t>(r)];
-        if (ctx_.index.alive(e)) out << QString::fromStdWString(toWide(ctx_.index.path(e)));
+        const EntryRef old = response_->result.refs[static_cast<std::size_t>(r)], e = ctx_.index.renumbered(old, response_->result.epoch);
+        if (e == kNoEntry) {  // renumbered more than once; the new result arrives in a moment
+            if (const auto it = remembered_.constFind(old); it != remembered_.cend()) out << it->path();
+        } else if (ctx_.index.alive(e)) out << QString::fromStdWString(toWide(ctx_.index.path(e)));
     }
     return out;
 }
@@ -214,17 +210,16 @@ void ResultsModel::setResponse(ResponsePtr r) {
 void ResultsModel::remember(const QList<int>& rows) {
     QHash<EntryRef, Row> keep;
     const auto lock = ctx_.index.read();
-    const bool current = response_ && ctx_.index.epoch() == response_->result.epoch;
     for (int i : rows) {
-        const EntryRef e = response_->result.refs[static_cast<std::size_t>(i)];
-        if (const auto it = remembered_.constFind(e); it != remembered_.cend()) keep.insert(e, *it);
-        else if (current) {
+        const EntryRef old = response_->result.refs[static_cast<std::size_t>(i)];
+        if (const auto it = remembered_.constFind(old); it != remembered_.cend()) keep.insert(old, *it);
+        else if (const EntryRef e = ctx_.index.renumbered(old, response_->result.epoch); e != kNoEntry) {
             Row r;
             r.name = QString::fromStdWString(toWide(ctx_.index.name(e)));
             r.folder = QString::fromStdWString(toWide(ctx_.index.parentPath(e)));
             r.fileId = ctx_.index.id(e);
             r.volume = ctx_.index.volume(e);
-            keep.insert(e, r);
+            keep.insert(old, r);
         }
     }
     remembered_ = std::move(keep);

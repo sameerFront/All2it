@@ -183,6 +183,7 @@ private Q_SLOTS:
     void resultsFollowTheDiskAndKeepTheSelection() {
         QVERIFY(search("invoice"));
         const int row = static_cast<int>(shown().indexOf("Invoice template.docx"));
+        std::filesystem::remove(*files_ / L"Documents\\aab invoice.txt");
         w_->view().selectRow(row);
         writeFile(*files_ / L"Documents\\Invoice 1000.pdf");
         QTRY_VERIFY_WITH_TIMEOUT(shown().contains("Invoice 1000.pdf"), 12000);
@@ -203,6 +204,23 @@ private Q_SLOTS:
         QCOMPARE(w_->view().selectedPaths(), want);  // before the list was refreshed
         QTRY_COMPARE_WITH_TIMEOUT(w_->view().results().response()->result.epoch, ctx_->index.epoch(), 12000);
         QCOMPARE(w_->view().selectedPaths(), want);
+    }
+    void resultsStayUsableRightAfterRenumbering() {
+        writeFile(*files_ / L"Documents\\aab invoice.txt");
+        QVERIFY(search("invoice"));
+        QTRY_VERIFY_WITH_TIMEOUT(shown().contains("aab invoice.txt"), 12000);
+        QTest::qWait(2500);  // the new entry causes a clean-up of its own in this small index
+        QTRY_COMPARE_WITH_TIMEOUT(w_->view().results().response()->result.epoch, ctx_->index.epoch(), 12000);
+        const int row = static_cast<int>(shown().indexOf("Invoice template.docx"));
+        std::filesystem::remove(*files_ / L"Documents\\aab invoice.txt");
+        const auto before = ctx_->index.epoch();
+        for (int i = 0; i < 600 && !ctx_->index.compact(0) && ctx_->index.epoch() == before; ++i) QThread::msleep(20);  // the list is not refreshed meanwhile
+        QVERIFY(ctx_->index.epoch() != before);
+        w_->view().clearSelection();
+        w_->view().selectRow(row);  // selected only now, while the list still has the old numbers
+        QCOMPARE(w_->view().selectedPaths(), QStringList{path(L"Documents\\Invoice template.docx")});
+        QTRY_COMPARE_WITH_TIMEOUT(w_->view().results().response()->result.epoch, ctx_->index.epoch(), 12000);
+        QCOMPARE(w_->view().selectedPaths(), QStringList{path(L"Documents\\Invoice template.docx")});
     }
     void contentSearchAsksFirstThenFinds() {
         w_->filters().setContentMode(true);

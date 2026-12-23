@@ -8,6 +8,8 @@ All2it itself is under the MIT License (see `LICENSE`).
 | PDFium | inside the Qt Pdf library | BSD 3-Clause (below) and Apache 2.0 (`Apache-2.0.txt`) |
 | SQLite | Windows: part of the system. Linux and macOS: system or bundled library | Public domain |
 | Microsoft Visual C++ runtime (Windows only) | shared libraries next to the program | Microsoft redistributable terms |
+| ONNX Runtime 1.22 | separate shared library next to the program | MIT (`ONNXRuntime-MIT.txt`, further components in `ONNXRuntime-ThirdPartyNotices.txt`) |
+| multilingual-e5-small | not in any package; downloaded on request | MIT |
 | GoogleTest | tests only, not in any package | BSD 3-Clause |
 
 Qt is linked dynamically. You may replace the Qt libraries with your own build of the same version.

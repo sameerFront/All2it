@@ -152,6 +152,7 @@ IndexStore::LoadResult IndexStore::load(FileIndex& ix) {
         ix.extIds_.clear();
         ix.extIds_.emplace(std::string(), std::uint16_t{0});
         ix.rebuildDerived();
+        ix.moved_ = {};
         ix.epoch_.fetch_add(1);
         ix.version_.fetch_add(1);
     };
