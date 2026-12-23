@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QStandardPaths>
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
@@ -234,6 +235,9 @@ FileOperationResult FileOperationRunner::run(const FileOperation& op, const std:
         if (op.kind == K::Recycle) {
             QString where;
             // Never falls back to deleting: without a trash on that drive the file stays.
+#ifndef __APPLE__
+            QDir().mkpath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));  // Qt creates the trash in it, but not the folder itself
+#endif
             if (!present(from)) e = ENOENT;
             else if (!QFile::moveToTrash(p, &where)) { r.failures.append({p, QObject::tr("This item could not be moved to the trash")}); continue; }
         } else if (op.kind == K::DeletePermanently) {

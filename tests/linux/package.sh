@@ -6,7 +6,7 @@ case "$1" in
   *.rpm) if command -v dnf > /dev/null; then dnf install -y -q "$1" > /dev/null; else zypper -nq install --allow-unsigned-rpm "$1" > /dev/null; fi;;
 esac
 # Nothing may be missing, for a real desktop either.
-missing=$(for f in /usr/lib/all2it/plugins/platforms/libqxcb.so /usr/lib/all2it/plugins/platforms/libqwayland-generic.so /usr/lib/all2it/bin/All2it /usr/lib/all2it/bin/All2itWorker; do LD_LIBRARY_PATH=/usr/lib/all2it/lib ldd $f | grep "not found" || true; done)
+missing=$(for f in /usr/lib/all2it/plugins/platforms/libqxcb.so /usr/lib/all2it/plugins/platforms/libqwayland-generic.so /usr/lib/all2it/bin/All2it /usr/lib/all2it/bin/All2itWorker; do LD_LIBRARY_PATH=/usr/lib/all2it/lib ldd $f 2>/dev/null | grep "not found" || true; done | sort -u)
 [ -z "$missing" ] || { echo "$missing"; exit 1; }
 mkdir -p /tmp/demo /tmp/data; echo x > "/tmp/demo/quarterly report.txt"
 a2cli --index /tmp/i --root /tmp/demo quarterly | grep -q "quarterly report.txt"

@@ -28,7 +28,9 @@ public:
         if (!GetOverlappedResult(dir_.get(), &ov_, &bytes, FALSE)) return alive() ? Event::Lost : Event::Gone;
         for (const char* p = reinterpret_cast<const char*>(buf_.data()); bytes;) {
             const auto& n = *reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(p);
-            out.push_back({0, toUtf8(std::wstring_view(n.FileName, n.FileNameLength / sizeof(wchar_t))), false});
+            // Only the folder itself is reported when one is moved here, so its contents have to be read. Files ignore the flag.
+            const bool appeared = n.Action == FILE_ACTION_ADDED || n.Action == FILE_ACTION_RENAMED_NEW_NAME;
+            out.push_back({0, toUtf8(std::wstring_view(n.FileName, n.FileNameLength / sizeof(wchar_t))), appeared});
             if (!n.NextEntryOffset) break;
             p += n.NextEntryOffset;
         }

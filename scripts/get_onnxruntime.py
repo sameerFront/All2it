@@ -5,7 +5,7 @@ import hashlib, io, pathlib, platform, shutil, sys, tarfile, urllib.request, zip
 VERSION = "1.22.0"
 FILES = {
     ("Windows", "x64"): ("win-x64", "zip", "174c616efc0271194488642a72f1a514e01487da4dfe84c49296d66e40ebe0da"),
-    ("Windows", "arm64"): ("win-arm64", "zip", ""),
+    ("Windows", "arm64"): ("win-arm64", "zip", "7008f7ff82f8e7de563a22f2b590e08e706a1289eba606b93de2b56edfb1e04b"),
     ("Linux", "x64"): ("linux-x64", "tgz", "8344d55f93d5bc5021ce342db50f62079daf39aaafb5d311a451846228be49b3"),
     ("Linux", "arm64"): ("linux-aarch64", "tgz", "bb76395092d150b52c7092dc6b8f2fe4d80f0f3bf0416d2f269193e347e24702"),
     ("Darwin", "any"): ("osx-universal2", "tgz", "cfa6f6584d87555ed9f6e7e8a000d3947554d589efe3723b8bfa358cd263d03c"),
@@ -17,7 +17,7 @@ url = f"https://github.com/microsoft/onnxruntime/releases/download/v{VERSION}/on
 data = urllib.request.urlopen(url).read()
 found = hashlib.sha256(data).hexdigest()
 print(name, found)
-if digest and found != digest:
+if found != digest:
     sys.exit(f"checksum mismatch for {url}")
 root = pathlib.Path(__file__).resolve().parent.parent / "third_party"
 target, temp = root / "onnxruntime", root / "onnxruntime-unpack"
