@@ -24,8 +24,8 @@ struct FileOperationResult {
     QVector<Failure> failures;
 };
 
-// Runs copy, move and delete through the Windows shell engine (IFileOperation) on its own thread: long paths, undo in
-// Explorer, the Recycle Bin and permissions behave exactly as in Explorer. One operation at a time.
+// Runs copy, move and delete on its own thread, one operation at a time. Windows: through the shell engine, so undo, the
+// Recycle Bin and permissions behave as in Explorer. Linux and macOS: own copying, and the trash of the desktop.
 class FileOperationRunner : public QObject {
     Q_OBJECT
 public:
@@ -50,7 +50,7 @@ private:
 
 // Renames one item in place. Empty return value: success.
 QString renameItem(const QString& path, const QString& newName);
-// Empty when Windows accepts `name` as a file name, otherwise what is wrong with it.
+// Empty when the system accepts `name` as a file name, otherwise what is wrong with it.
 QString fileNameProblem(const QString& name);
 
 }  // namespace a2

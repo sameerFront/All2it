@@ -9,6 +9,7 @@
 #include "application/search_service.h"
 #include "application/settings.h"
 #include "content/content_indexer.h"
+#include "semantic/semantic_index.h"
 
 namespace a2::ui {
 
@@ -35,6 +36,8 @@ public:
     IndexCoordinator& coordinator() { return *coordinator_; }
     ContentIndexer* content() { return content_.get(); }
     ContentStore* contentStore() { return store_.get(); }
+    SemanticIndex* meaning() { return meaning_.get(); }
+    static bool meaningAvailable();  // this package contains the program that runs the language model
     FileOperationRunner& operations() { return operations_; }
     QThreadPool& background() { return background_; }  // one thread for short look-ups; drained before the services go away
     SearchService& mainSearch() { return *main_; }
@@ -42,6 +45,7 @@ public:
 
     const IndexingStatus& indexing() const { return indexing_; }
     const ContentStatus& contentStatus() const { return contentStatus_; }
+    const SemanticStatus& meaningStatus() const { return meaningStatus_; }
     bool paused() const { return indexing_.paused; }
     void setPaused(bool p);
     bool settingsWereDamaged() const { return damaged_; }
@@ -61,12 +65,14 @@ private:
     std::unique_ptr<IndexCoordinator> coordinator_;
     std::unique_ptr<ContentStore> store_;
     std::unique_ptr<ContentIndexer> content_;
+    std::unique_ptr<SemanticIndex> meaning_;
     std::unique_ptr<SearchService> main_, quick_;
     FileOperationRunner operations_;
     QTimer poll_;
     QThreadPool background_;
     IndexingStatus indexing_;
     ContentStatus contentStatus_;
+    SemanticStatus meaningStatus_;
     std::uint64_t seenVersion_ = 0;
     bool damaged_ = false, down_ = false, wasIndexing_ = false;
 };

@@ -14,9 +14,12 @@
 #include "core/file_index.h"
 #include "indexing/exclusions.h"
 #include "indexing/filesystem_scanner.h"
-#include "indexing/usn_journal.h"
-#include "platform/windows/volumes.h"
+#include "platform/directory_watcher.h"
+#include "platform/volumes.h"
 #include "storage/index_store.h"
+#ifdef _WIN32
+#include "indexing/usn_journal.h"
+#endif
 
 namespace a2 {
 
@@ -86,9 +89,14 @@ private:
     void refreshVolumes();
     void workerMain(Worker& w);
     bool scan(Worker& w, bool useMft);
-    bool followJournal(Worker& w);   // false: needs a rescan or the volume is gone
-    bool followDirectory(Worker& w);
+    // Both return false when the volume is gone and true when it has to be scanned again or the worker should stop.
+#ifdef _WIN32
+    bool followJournal(Worker& w);
     void applyJournal(Worker& w, std::vector<UsnJournal::Event>& events, std::int64_t next);
+#endif
+    bool followDirectory(Worker& w);
+    void applyChanges(Worker& w, const std::vector<DirectoryWatcher::Change>& reports);
+    void removeStale(Worker& w, const std::vector<std::uint64_t>& folders, std::vector<EntryChange>& changes);
     void indexSubtree(Worker& w, const std::string& path, std::uint64_t id, std::vector<EntryChange>& changes);
     bool waitFor(Worker& w, std::chrono::milliseconds t);  // false: time to stop
     void setState(Worker& w, VolumeState s, std::string message = {});

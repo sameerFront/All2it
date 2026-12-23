@@ -2,7 +2,9 @@
 #include <ctime>
 #include <random>
 #include "core/query.h"
+#include "test_util.h"
 using namespace a2;
+using test::P;
 using T = QueryNode::Type;
 
 static std::string show(const QueryNode& n) {
@@ -46,7 +48,7 @@ TEST(Query, SpecExamples) {
     EXPECT_EQ(p("*.pdf"), "wild:*.pdf");
     EXPECT_EQ(p("ext:pdf"), "ext:pdf;");
     EXPECT_EQ(p("size:>100MB"), "size:104857601-18446744073709551615");
-    EXPECT_EQ(p("path:\"D:\\Projects\""), "path:d:\\projects");
+    EXPECT_EQ(p("path:\"D:\\Projects\""), P("path:d:\\projects"));
     EXPECT_EQ(p("kind:image"), "kind:image");
     EXPECT_EQ(p("NOT temp"), "(not temp)");
     EXPECT_EQ(p("ext:pdf OR ext:docx"), "(or ext:pdf; ext:docx;)");
@@ -60,10 +62,10 @@ TEST(Query, Fields) {
     EXPECT_EQ(p("size:empty"), "size:0-0");
     EXPECT_EQ(p("is:hidden"), "attr:2");
     EXPECT_EQ(p("type:folder"), "folder");
-    EXPECT_EQ(p("in:\"C:\\My Files\\\""), "under:C:\\My Files");
-    EXPECT_EQ(p("drive:d"), "under:d:");
-    EXPECT_EQ(p("src\\main"), "path:src\\main");
-    EXPECT_EQ(p("C:\\Windows"), "path:c:\\windows");
+    EXPECT_EQ(p("in:\"C:\\My Files\\\""), P("under:C:\\My Files"));
+    EXPECT_EQ(p("drive:d"), kSep == '\\' ? "under:d:" : "under:d");
+    EXPECT_EQ(p("src\\main"), P("path:src\\main"));
+    EXPECT_EQ(p("C:\\Windows"), P("path:c:\\windows"));
     EXPECT_EQ(p("note:1"), "note:1");
     EXPECT_EQ(p("copy(1)"), "copy(1)");
     EXPECT_EQ(p("content:\"net total\""), "phrase:net total");

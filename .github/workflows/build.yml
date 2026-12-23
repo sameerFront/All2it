@@ -1,6 +1,6 @@
 name: Build
 on:
-  push: { branches: [main] }
+  push: { branches: [main, "dev/**"] }
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -21,38 +21,59 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, os: windows-2022, host: windows, qt: win64_msvc2022_64, dir: msvc2022_64 }
+          - { arch: x64, os: windows-2022, host: windows, qt: win64_msvc2022_64, dir: msvc2022_64, version: 6.8.3 }
+          - { arch: arm64, os: windows-11-arm, host: windows_arm64, qt: win64_msvc2022_arm64, dir: msvc2022_arm64, version: 6.9.3 }  # 6.8 has no Qt Pdf for ARM
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, ref: "${{ inputs.ref }}" }
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: qt
-        with: { path: third_party/qt, key: "qt-${{ env.QT_VERSION }}-${{ matrix.qt }}" }
+        with: { path: third_party/qt, key: "qt-${{ matrix.version }}-${{ matrix.qt }}" }
       - name: Get Qt
         if: steps.qt.outputs.cache-hit != 'true'
         shell: bash
         run: |
           python -m pip install --quiet aqtinstall==$AQT_VERSION
-          python -m aqt install-qt ${{ matrix.host }} desktop $QT_VERSION ${{ matrix.qt }} -m qtpdf --outputdir "$RUNNER_TEMP/qt"
-          mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/${{ matrix.dir }}" third_party/qt
+          python -m aqt install-qt ${{ matrix.host }} desktop ${{ matrix.version }} ${{ matrix.qt }} ${{ matrix.arch == 'x64' && '-m qtpdf' || '' }} --outputdir "$RUNNER_TEMP/qt"
+          mkdir -p third_party && mv "$RUNNER_TEMP/qt/${{ matrix.version }}/${{ matrix.dir }}" third_party/qt
+          if [ ${{ matrix.arch }} = arm64 ]; then  # aqtinstall 3.3.0 looks for this module in the wrong folder
+            curl -sSfL -o "$RUNNER_TEMP/qtpdf.7z" https://download.qt.io/online/qtsdkrepository/windows_arm64/extensions/qtpdf/693/msvc2022_arm64/extensions.qtpdf.693.win64_msvc2022_arm64/6.9.3-0-202509261208qtpdf-Windows-Windows_11_23H2-MSVC2022-Windows-Windows_11_23H2-AARCH64.7z
+            echo "cda298e273b25a9f34e23cb9a72cefda5ddd2aad1ac95e216516ddfd094ea846  $RUNNER_TEMP/qtpdf.7z" | sha256sum -c
+            7z x "$RUNNER_TEMP/qtpdf.7z" -othird_party/qt -y > /dev/null; ls third_party/qt third_party/qt/bin/Qt6Pdf.dll
+          fi
+      - name: Get ONNX Runtime
+        shell: bash
+        run: python3 scripts/get_onnxruntime.py || python scripts/get_onnxruntime.py
       - name: Build
+        id: build
         shell: cmd
         run: scripts\dev.cmd cmake --preset release && scripts\dev.cmd cmake --build --preset release
       - name: Test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: cmd
         env: { QT_QPA_PLATFORM: offscreen }
         run: |
           set PATH=%CD%\third_party\qt\bin;%PATH%
           scripts\dev.cmd ctest --preset release --timeout 300 -E MftElevated
+      - name: Test on exFAT and FAT32, with a drive that is removed and returns, and with a full disk
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: tests/windows/filesystems.ps1 build/release/bin
       - name: Compare the fast NTFS scan with a directory scan of the real system drive
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.arch == 'x64' }}
         shell: cmd
         timeout-minutes: 25
         run: build\release\bin\a2_integration_tests.exe --gtest_filter=MftElevated.* --gtest_also_run_disabled_tests
       - name: Package
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: |
           # The install scope is also in package.cmake; given here because the tag v0.1.0-beta.1 does not have it.
-          WIX="$(cygpath "$WIX")"; export PATH="$WIX/bin:$PATH"
+          if [ -n "$WIX" ]; then wix="$(cygpath "$WIX")/bin"; else  # the ARM image does not have it
+            wix="$RUNNER_TEMP/wix"; curl -sSfL -o "$RUNNER_TEMP/wix.zip" https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip
+            echo "6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31  $RUNNER_TEMP/wix.zip" | sha256sum -c
+            7z x "$RUNNER_TEMP/wix.zip" -o"$wix" > /dev/null; wix="$(cygpath "$wix")"; fi
+          export PATH="$wix:$PATH"
           cd build/release && MSYS_NO_PATHCONV=1 cmd.exe /c "..\\..\\scripts\\dev.cmd cpack -D CPACK_WIX_INSTALL_SCOPE=perMachine" || { cat ../../dist/_CPack_Packages/win64/WIX/wix.log; exit 1; }
           cd ../../dist && for z in All2it-*-windows-*.zip; do
             # The portable edition keeps its settings beside the program; portable.txt switches that on.
@@ -61,6 +82,7 @@ jobs:
             7z a -tzip -mx=9 "$d.zip" "$d" > /dev/null; rm -r "$z" "$d"; done
           rm -rf _CPack_Packages; ls -l
       - name: Install, start, upgrade and uninstall the MSI
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: packaging/windows/test-msi.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -68,3 +90,244 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: "test-log-windows-${{ matrix.arch }}", path: build/release/Testing/Temporary/LastTest.log }
+
+  analysis:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { part: ["Address sanitizer and clang-tidy", "Thread sanitizer"] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Get build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build clang-18 clang-tidy-18 libsqlite3-dev zlib1g-dev libx11-dev libx11-xcb-dev libxcb1-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-3 fonts-dejavu-core > /dev/null
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: qt
+        with: { path: third_party/qt, key: "qt-${{ env.QT_VERSION }}-linux_gcc_64" }
+      - name: Get Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install --quiet aqtinstall==$AQT_VERSION
+          "$RUNNER_TEMP/venv/bin/python" -m aqt install-qt linux desktop $QT_VERSION linux_gcc_64 -m qtpdf --outputdir "$RUNNER_TEMP/qt"
+          mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" third_party/qt
+      - name: Get ONNX Runtime
+        run: python3 scripts/get_onnxruntime.py
+      - name: Debug build with address and undefined-behaviour sanitizers
+        id: build
+        if: startsWith(matrix.part, 'Address')
+        run: CC=clang-18 CXX=clang++-18 cmake --preset unix-asan && cmake --build --preset unix-asan -- -k 0
+      - name: Tests under the sanitizers
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env: { QT_QPA_PLATFORM: offscreen, ASAN_OPTIONS: "detect_leaks=1:new_delete_type_mismatch=1", LSAN_OPTIONS: "suppressions=${{ github.workspace }}/tests/lsan.supp", UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1", A2_SLOW: "1" }
+        run: |
+          build/unix-asan/bin/a2_unit_tests --gtest_brief=1
+          build/unix-asan/bin/a2_integration_tests --gtest_brief=1
+          build/unix-asan/bin/a2_app_tests --gtest_brief=1 --gtest_filter='-Worker.*:ContentIndexer.*:Ocr.*'
+      - name: Thread sanitizer on the engine
+        if: startsWith(matrix.part, 'Thread')
+        run: |
+          CC=clang-18 CXX=clang++-18 cmake --preset unix-debug -DA2_SANITIZE=thread -DA2_BUILD_UI=OFF && cmake --build --preset unix-debug -- -k 0
+          TSAN_OPTIONS=halt_on_error=0:exitcode=66 build/unix-debug/bin/a2_unit_tests --gtest_brief=1
+          TSAN_OPTIONS=halt_on_error=0:exitcode=66 build/unix-debug/bin/a2_integration_tests --gtest_brief=1
+      - name: clang-tidy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          run-clang-tidy-18 -p build/unix-asan -quiet -j "$(nproc)" "$PWD/src/(app|application|common|content|core|indexing|platform|semantic|storage|ui)/.*" 2>/dev/null | grep -E "/src/.*(warning|error):" | grep -v third_party | sort -u > tidy.txt || true
+          sed -E 's/.*\[([a-z0-9.,-]+)\]$/\1/' tidy.txt | sort | uniq -c | sort -rn; head -100 tidy.txt
+          ! grep -q "error:" tidy.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && startsWith(matrix.part, 'Address') }}
+        with: { name: clang-tidy, path: tidy.txt }
+
+  msvc-analysis:
+    name: MSVC static analysis and Debug build
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: third_party/qt, key: "qt-${{ env.QT_VERSION }}-win64_msvc2022_64" }
+      - name: Get Qt
+        shell: bash
+        run: |
+          [ -e third_party/qt/bin ] && exit 0
+          python -m pip install --quiet aqtinstall==$AQT_VERSION
+          python -m aqt install-qt windows desktop $QT_VERSION win64_msvc2022_64 -m qtpdf --outputdir "$RUNNER_TEMP/qt"
+          mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64" third_party/qt
+      - name: Analyse and build Debug
+        id: build
+        shell: cmd
+        run: scripts\dev.cmd cmake --preset analyze && scripts\dev.cmd cmake --build --preset analyze > analyze.txt
+      - name: Findings
+        if: always()
+        shell: bash
+        run: grep -oE "src.*warning C[0-9]+.*" analyze.txt | sort -u | tee findings.txt | head -80; echo "$(wc -l < findings.txt) findings"
+      - name: Tests of the Debug build
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: cmd
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: |
+          set PATH=%CD%\third_party\qt\bin;%PATH%
+          scripts\dev.cmd ctest --test-dir build\analyze --output-on-failure --timeout 300 -E "MftElevated" || (findstr /C:"FAIL" /C:"Actual" /C:"Expected" /C:"location" build\analyze\tests\ui_tests.txt & exit 1)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: msvc-analysis, path: findings.txt }
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-22.04, host: linux, qt: linux_gcc_64, dir: gcc_64, tool: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0, runtime: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d }
+          - { arch: aarch64, os: ubuntu-24.04-arm, host: linux_arm64, qt: linux_gcc_arm64, dir: gcc_arm64, tool: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158, runtime: 00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Get build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build rpm file xvfb xauth openbox stalonetray xdotool imagemagick dbus-x11 libsqlite3-dev zlib1g-dev libx11-dev libx11-xcb-dev libxcb1-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1 libdbus-1-3 \
+            xfsprogs btrfs-progs exfatprogs dosfstools fonts-dejavu-core > /dev/null
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: qt
+        with: { path: third_party/qt, key: "qt-${{ env.QT_VERSION }}-${{ matrix.qt }}" }
+      - name: Get Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install --quiet aqtinstall==$AQT_VERSION
+          "$RUNNER_TEMP/venv/bin/python" -m aqt install-qt ${{ matrix.host }} desktop $QT_VERSION ${{ matrix.qt }} -m qtpdf --outputdir "$RUNNER_TEMP/qt"
+          mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/${{ matrix.dir }}" third_party/qt
+      - name: Get ONNX Runtime
+        shell: bash
+        run: python3 scripts/get_onnxruntime.py || python scripts/get_onnxruntime.py
+      - name: Build
+        id: build
+        run: cmake --preset unix-release && cmake --build --preset unix-release -- -k 0
+      - name: Test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: ctest --preset unix-release --timeout 300
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: model, key: multilingual-e5-small-761b726d }
+      - name: Test search by meaning with the language model, in English and Arabic
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p model; base=https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78
+          [ -e model/model.onnx ] || curl -sSfL -o model/model.onnx $base/onnx/model_quantized.onnx; [ -e model/tokenizer.json ] || curl -sSfL -o model/tokenizer.json $base/tokenizer.json
+          echo "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193  model/model.onnx
+          0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39  model/tokenizer.json" | sha256sum -c
+          python3 -m venv "$RUNNER_TEMP/tok" && "$RUNNER_TEMP/tok/bin/pip" install --quiet tokenizers==0.21.1 && "$RUNNER_TEMP/tok/bin/python" tests/data/make_tokens.py model/tokenizer.json
+          QT_QPA_PLATFORM=offscreen A2_MODEL=$PWD/model build/unix-release/bin/a2_app_tests --gtest_filter='Model.*:Passages.*'
+      - name: Test the interface in a real X11 session with a window manager
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session bash -c 'openbox & sleep 1; QT_QPA_PLATFORM=xcb build/unix-release/bin/a2_ui_tests'
+      - name: Use the real program in that session with keys and mouse
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session tests/linux/desktop.sh build/unix-release/bin build/shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "screenshots-linux-${{ matrix.arch }}", path: build/shots }
+      - name: Test on ext4, XFS, btrfs, exFAT and FAT32, unplugging and a full disk
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: tests/linux/filesystems.sh build/unix-release/bin
+      - name: Package
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p dist "$RUNNER_TEMP/ai"; version=$(sed -n 's/^set(A2_VERSION_TEXT "${PROJECT_VERSION}-\(.*\)").*/\1/p' CMakeLists.txt); version=$(sed -n 's/^project(All2it VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)${version:+-$version}
+          (cd build/unix-release && cpack)
+          rm -rf dist/_CPack_Packages
+          curl -sSfL -o "$RUNNER_TEMP/ai/tool" https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-${{ matrix.arch }}.AppImage
+          curl -sSfL -o "$RUNNER_TEMP/ai/runtime" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-${{ matrix.arch }}
+          echo "${{ matrix.tool }}  $RUNNER_TEMP/ai/tool
+          ${{ matrix.runtime }}  $RUNNER_TEMP/ai/runtime" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/ai/tool"; (cd "$RUNNER_TEMP/ai" && ./tool --appimage-extract > /dev/null)
+          APPIMAGETOOL="$RUNNER_TEMP/ai/squashfs-root/AppRun" APPIMAGE_RUNTIME="$RUNNER_TEMP/ai/runtime" packaging/linux/make-appimage.sh build/unix-release "dist/All2it-v$version-linux-${{ matrix.arch }}.AppImage"
+          ls -l dist
+      - name: Install and use the packages in clean systems
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          images_deb="ubuntu:24.04 debian:trixie"; [ ${{ matrix.arch }} = x86_64 ] && images_deb="ubuntu:22.04 $images_deb"
+          use() { log="$RUNNER_TEMP/$(echo $1 | tr /: __).log"; docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/tests/linux:/t:ro" $1 sh /t/package.sh /dist/$(basename dist/*.$2) > "$log" 2>&1 && r=0 || r=$?; echo "== $1"; tail -n 15 "$log"; return $r; }
+          jobs=""; for i in $images_deb; do use $i deb & jobs="$jobs $!"; done; for i in fedora:latest opensuse/tumbleweed; do use $i rpm & jobs="$jobs $!"; done
+          failed=0; for j in $jobs; do wait $j || failed=1; done
+          mkdir -p "$RUNNER_TEMP/d"; echo '{"welcomeShown":true}' > "$RUNNER_TEMP/d/settings.json"
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen dist/*.AppImage --data-dir "$RUNNER_TEMP/d" --background & app=$!; sleep 10
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen dist/*.AppImage --data-dir "$RUNNER_TEMP/d" --exit; wait $app
+          exit $failed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "linux-${{ matrix.arch }}", path: dist/*, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "test-log-linux-${{ matrix.arch }}", path: build/unix-release/Testing/Temporary/LastTest.log }
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: universal, os: macos-15, preset: macos-universal }
+          - { arch: intel, os: macos-15-intel, preset: unix-release }  # runs the tests on the other processor; the package comes from the universal build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: qt
+        with: { path: third_party/qt, key: "qt-${{ env.QT_VERSION }}-clang_64" }
+      - name: Get Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install --quiet aqtinstall==$AQT_VERSION
+          "$RUNNER_TEMP/venv/bin/python" -m aqt install-qt mac desktop $QT_VERSION clang_64 -m qtpdf --outputdir "$RUNNER_TEMP/qt"
+          mkdir -p third_party && mv "$RUNNER_TEMP/qt/$QT_VERSION/macos" third_party/qt
+      - name: Get ONNX Runtime
+        shell: bash
+        run: python3 scripts/get_onnxruntime.py || python scripts/get_onnxruntime.py
+      - name: Build
+        id: build
+        run: |
+          command -v ninja || brew install ninja
+          cmake --preset ${{ matrix.preset }} && cmake --build --preset ${{ matrix.preset }} -- -k 0
+      - name: Test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: ctest --preset ${{ matrix.preset }} --timeout 300
+      - name: Test the interface in the real desktop session
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: build/${{ matrix.preset }}/bin/a2_ui_tests
+      - name: Connect and disconnect a disk image while it is watched
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: tests/macos/volumes.sh build/${{ matrix.preset }}/bin
+      - name: Package
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.arch == 'universal' }}
+        run: |
+          mkdir -p dist; version=$(sed -n 's/^project(All2it VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)$(sed -n 's/^set(A2_VERSION_TEXT "${PROJECT_VERSION}\(.*\)").*/\1/p' CMakeLists.txt)
+          packaging/macos/make-dmg.sh build/macos-universal "$version" "dist/All2it-v$version-macos-universal.dmg"
+      - name: Install from the DMG and use it
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.arch == 'universal' }}
+        run: |
+          hdiutil attach dist/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse -quiet; cp -R "$RUNNER_TEMP/dmg/All2it.app" "$RUNNER_TEMP/"; hdiutil detach "$RUNNER_TEMP/dmg" -quiet
+          app="$RUNNER_TEMP/All2it.app/Contents/MacOS"; mv third_party/qt third_party/qt-away
+          mkdir -p "$RUNNER_TEMP/demo" "$RUNNER_TEMP/d"; echo x > "$RUNNER_TEMP/demo/quarterly report.txt"; echo '{"welcomeShown":true}' > "$RUNNER_TEMP/d/settings.json"
+          "$app/a2cli" --index "$RUNNER_TEMP/i" --root "$RUNNER_TEMP/demo" quarterly | grep "quarterly report.txt"
+          arch -x86_64 "$app/a2cli" --index "$RUNNER_TEMP/i2" --root "$RUNNER_TEMP/demo" quarterly | grep "quarterly report.txt" || echo "Rosetta is not available here; the Intel job covers that processor"
+          "$app/All2it" --data-dir "$RUNNER_TEMP/d" --background & sleep 8; "$app/All2it" --data-dir "$RUNNER_TEMP/d" --exit; wait %1
+          mv third_party/qt-away third_party/qt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arch == 'universal'
+        with: { name: "macos-${{ matrix.arch }}", path: dist/*, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "test-log-macos-${{ matrix.arch }}", path: "build/${{ matrix.preset }}/Testing/Temporary/LastTest.log" }

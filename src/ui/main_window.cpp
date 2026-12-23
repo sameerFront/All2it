@@ -1,5 +1,6 @@
 #include "ui/main_window.h"
 
+#include <QSystemTrayIcon>
 #include <QAction>
 #include <QCloseEvent>
 #include <QHBoxLayout>
@@ -11,7 +12,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
-#include "platform/windows/shell.h"
+#include "platform/shell.h"
 #include "ui/filter_bar.h"
 #include "ui/format.h"
 #include "ui/preview_panel.h"
@@ -69,7 +70,8 @@ MainWindow::MainWindow(AppContext& ctx, QWidget* parent) : QMainWindow(parent), 
     });
     connect(search_, &SearchField::historyRequested, this, &MainWindow::showHistory);
     connect(filters_, &FilterBar::changed, this, [this] { sidebar_->setLocation(filters_->state().location); searchNow(false); });
-    connect(filters_, &FilterBar::modeChanged, this, [this](bool content) {
+    connect(filters_, &FilterBar::modeChanged, this, [this] {
+        const bool content = filters_->contentMode();
         search_->edit().setPlaceholderText(content ? tr("Search inside documents") : tr("Search files and folders"));
         view_->showMatchColumn(content);
         searchNow(false);
@@ -312,11 +314,12 @@ void MainWindow::applyTheme() {
 SearchRequest MainWindow::request() const {
     SearchRequest r;
     r.text = search_->text().toStdString();
+    if (filters_->meaningMode()) r.text = r.text.find_first_not_of(" \t") == std::string::npos ? std::string() : "about:\"" + search_->text().remove('"').toStdString() + '"';
     r.filter = filters_->state().toQuery().toStdString();
     r.parse.caseSensitive = search_->caseSensitive();
     r.parse.contentMode = filters_->contentMode();
-    r.parse.regexMode = search_->regex() && !r.parse.contentMode;
-    r.parse.matchPath = search_->matchPath() && !r.parse.contentMode;
+    r.parse.regexMode = search_->regex() && !r.parse.contentMode && !filters_->meaningMode();
+    r.parse.matchPath = search_->matchPath() && !r.parse.contentMode && !filters_->meaningMode();
     r.sort = sort_;
     r.descending = descending_;
     r.hideHidden = ctx_.settings.hideHidden;
@@ -332,7 +335,7 @@ void MainWindow::setQuery(const QString& t) {
     search_->edit().end(false);
 }
 
-void MainWindow::searchSoon() { debounce_.start(ctx_.settings.debounceMs); }
+void MainWindow::searchSoon() { debounce_.start(filters_->meaningMode() ? 350 : ctx_.settings.debounceMs); }
 
 void MainWindow::searchNow(bool refresh) {
     stale_ = false;
@@ -381,6 +384,7 @@ void MainWindow::indexChanged() {
 }
 
 void MainWindow::updateState() {
+    filters_->offerMeaning(ctx_.settings.content.enabled && ctx_.settings.content.meaning && ctx_.meaningStatus().modelReady);
     const auto& response = view_->results().response();
     const auto& ix = ctx_.indexing();
     const int rows = view_->results().rowCount();
@@ -393,7 +397,7 @@ void MainWindow::updateState() {
     time_->setText(response ? formatDuration(lastMs_) : QString());
 
     if (content && !ctx_.settings.content.enabled) {
-        showEmpty(Glyph::Document, tr("Content search is off"), tr("All2it can search inside your documents. It reads only the folders you choose, and the text stays on this PC."),
+        showEmpty(Glyph::Document, tr("Content search is off"), tr("All2it can search inside your documents. It reads only the folders you choose, and the text stays on this %1.").arg(shell::computerName()),
                   tr("Set up content search…"), [this] { openSettings("content"); });
         return;
     }
@@ -404,6 +408,9 @@ void MainWindow::updateState() {
     if (!response) {
         if (ix.volumes.empty()) {
             showEmpty(Glyph::Drive, tr("No drive is indexed"), tr("Choose which drives All2it should search."), tr("Open indexing settings…"), [this] { openSettings("indexing"); });
+        } else if (filters_->meaningMode()) {
+            const auto& m = ctx_.meaningStatus();
+            showEmpty(Glyph::Book, tr("Describe what you are looking for"), tr("For example: rental agreement for the flat. %1 documents are ready%2.").arg(formatCount(m.documents), m.pending ? tr(", %1 waiting").arg(formatCount(m.pending)) : QString()));
         } else if (content) {
             showEmpty(Glyph::Document, tr("Type to search inside %1 documents").arg(formatCount(ctx_.contentStatus().indexed)), tr("Use quotation marks for an exact phrase."));
         } else if (ix.indexing()) {
@@ -415,7 +422,7 @@ void MainWindow::updateState() {
     }
     if (!problem.isEmpty() && search_->regex()) { showEmpty(Glyph::Warning, tr("The search could not be understood"), problem); return; }
     const bool filtered = !filters_->state().isEmpty();
-    QString text = content ? tr("No indexed document contains these words.") : tr("No file or folder matches.");
+    QString text = filters_->meaningMode() ? tr("No document comes close in meaning.") : content ? tr("No indexed document contains these words.") : tr("No file or folder matches.");
     if (ix.indexing()) text += ' ' + tr("Indexing is still running, so more may appear.");
     else if (content && ctx_.contentStatus().working) text += ' ' + tr("Documents are still being read, so more may appear.");
     else if (filtered) text += ' ' + tr("Filters are active.");
@@ -537,7 +544,9 @@ void MainWindow::prepareToQuit() {
 void MainWindow::closeEvent(QCloseEvent* e) {
     if (quitting_) { e->accept(); return; }
     e->ignore();
-    if (!ctx_.settings.closeToTray) { Q_EMIT quitRequested(); return; }
+    // Some desktops have no notification area; a hidden window could not be found again there.
+    const bool tray = QSystemTrayIcon::isSystemTrayAvailable() || QGuiApplication::platformName() == "offscreen";
+    if (!ctx_.settings.closeToTray || !tray) { Q_EMIT quitRequested(); return; }
     hide();
     if (!std::exchange(trayHintShown_, true)) Q_EMIT hiddenToTray();
 }

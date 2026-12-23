@@ -1,13 +1,13 @@
-#include <windows.h>
-
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QElapsedTimer>
 #include <QMenu>
 #include <QMessageBox>
 #include <QSystemTrayIcon>
-#include <QWinEventNotifier>
+#include <QTimer>
+#include <array>
 
-#include "common/crc32.h"
+#include "app/single_instance.h"
 #include "common/log.h"
 #include "ui/app_context.h"
 #include "ui/format.h"
@@ -19,27 +19,6 @@ using namespace a2;
 using namespace a2::ui;
 
 namespace {
-// Named events let a second start hand over to the running instance. The name covers one user session and one data folder.
-class SingleInstance {
-public:
-    explicit SingleInstance(const QString& dataDir) {
-        const std::string folder = dataDir.toLower().toStdString();  // not qHash: its result differs between processes
-        const std::wstring base = L"Local\\All2it." + std::to_wstring(crc32c(folder.data(), folder.size())) + L".";
-        show_ = win::UniqueHandle(CreateEventW(nullptr, FALSE, FALSE, (base + L"show").c_str()));
-        first_ = GetLastError() != ERROR_ALREADY_EXISTS;
-        quick_ = win::UniqueHandle(CreateEventW(nullptr, FALSE, FALSE, (base + L"quick").c_str()));
-        quit_ = win::UniqueHandle(CreateEventW(nullptr, FALSE, FALSE, (base + L"quit").c_str()));
-    }
-    bool first() const { return first_; }
-    HANDLE show() const { return show_.get(); }
-    HANDLE quick() const { return quick_.get(); }
-    HANDLE quit() const { return quit_.get(); }
-
-private:
-    win::UniqueHandle show_, quick_, quit_;
-    bool first_ = false;
-};
-
 class Tray : public QObject {
 public:
     Tray(AppContext& ctx, MainWindow& w, QuickWindow& q) : ctx_(ctx) {
@@ -73,7 +52,12 @@ private:
 }  // namespace
 
 int main(int argc, char** argv) {
+    // Milliseconds since the start at which each stage was finished; one line in the log, see docs/STARTUP_PERFORMANCE.md.
+    QElapsedTimer clock;
+    clock.start();
+    std::array<qint64, 6> stage{};
     QApplication app(argc, argv);
+    stage[0] = clock.elapsed();
     QApplication::setApplicationName("All2it");
     QApplication::setApplicationVersion(A2_VERSION);
     QApplication::setQuitOnLastWindowClosed(false);
@@ -86,10 +70,10 @@ int main(int argc, char** argv) {
     cli.process(app);
 
     const DataLocation data = DataLocation::detect(cli.value("data-dir"));
-    const SingleInstance instance(data.dir);
+    SingleInstance instance(data.dir);
     if (!instance.first()) {
-        AllowSetForegroundWindow(ASFW_ANY);
-        SetEvent(cli.isSet("exit") ? instance.quit() : cli.isSet("quick") ? instance.quick() : instance.show());
+        using R = SingleInstance::Request;
+        instance.send(cli.isSet("exit") ? R::Quit : cli.isSet("quick") ? R::Quick : R::Show);
         return 0;
     }
     if (cli.isSet("exit")) return 0;
@@ -103,12 +87,18 @@ int main(int argc, char** argv) {
         ctx.applySettings();
     }
 
+    stage[1] = clock.elapsed();
+    ctx.start();  // before the windows: the index loads on its own thread while Qt spends some 0.4 s examining fonts
+    stage[2] = clock.elapsed();
     MainWindow window(ctx);
+    stage[3] = clock.elapsed();
     QuickWindow quick(ctx);
     Tray tray(ctx, window, quick);
+    stage[4] = clock.elapsed();
     GlobalHotkey hotkey;
     const auto applyHotkey = [&] {
         const Settings& s = ctx.settings;
+        if (!GlobalHotkey::supported()) return;
         if (hotkey.set(s.hotkeyEnabled ? s.hotkey : QString())) return;
         log::warn("hotkey.unavailable");
         const QString key = QKeySequence(s.hotkey, QKeySequence::PortableText).toString(QKeySequence::NativeText);
@@ -131,18 +121,21 @@ int main(int argc, char** argv) {
     QObject::connect(&quick, &QuickWindow::openFolder, &window, [&](const QString& p) { window.openFolder({p}); });
     QObject::connect(&quick, &QuickWindow::showInMainWindow, &window, [&](const QString& t) { window.bringToFront(); window.setQuery(t); });
     QObject::connect(&window, &MainWindow::quitRequested, &window, quit, Qt::QueuedConnection);
-    // Windows is shutting down or the installer closes programs: save without asking.
+    // The system is shutting down or the installer closes programs: save without asking.
     QObject::connect(&app, &QGuiApplication::commitDataRequest, &app, [&] { window.prepareToQuit(); ctx.saveSettings(); }, Qt::DirectConnection);
-    QWinEventNotifier onShow(instance.show()), onQuick(instance.quick()), onQuit(instance.quit());
-    QObject::connect(&onShow, &QWinEventNotifier::activated, &window, &MainWindow::bringToFront);
-    QObject::connect(&onQuick, &QWinEventNotifier::activated, &quick, &QuickWindow::popUp);
-    QObject::connect(&onQuit, &QWinEventNotifier::activated, &window, quit);
+    QObject::connect(&instance, &SingleInstance::showRequested, &window, &MainWindow::bringToFront);
+    QObject::connect(&instance, &SingleInstance::quickRequested, &quick, &QuickWindow::popUp);
+    QObject::connect(&instance, &SingleInstance::quitRequested, &window, quit);
+    instance.listen();
 
-    ctx.start();
     if (cli.isSet("quick")) quick.popUp();
     else if (!cli.isSet("background")) window.bringToFront();
     if (cli.isSet("search")) window.setQuery(cli.value("search"));
     QTimer::singleShot(0, &window, applyHotkey);
+    stage[5] = clock.elapsed();
+    QTimer::singleShot(0, &window, [&] {
+        log::info("app.ready", {{"qt", stage[0]}, {"settings", stage[1]}, {"services", stage[2]}, {"main_window", stage[3]}, {"quick_and_tray", stage[4]}, {"shown", stage[5]}, {"interactive", clock.elapsed()}});
+    });
     if (!data.message.isEmpty()) QMessageBox::information(&window, "All2it", data.message);
     const int r = QApplication::exec();
     ctx.shutdown();

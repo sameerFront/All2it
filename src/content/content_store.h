@@ -48,6 +48,7 @@ public:
     std::string documentText(const std::string& volumeKey, std::uint64_t fileId);
     Stats stats();
     std::uintmax_t fileBytes() const;
+    std::uint64_t version() const { return version_; }  // grows with every change
 
     // FTS5 expression for user text: every word must occur; the last one may be unfinished. Empty when nothing is searchable.
     static std::string matchExpression(const std::string& words, bool phrase);
@@ -59,6 +60,7 @@ private:
     sqlite3* write_ = nullptr;
     sqlite3* read_ = nullptr;
     std::mutex writeMutex_, readMutex_;
+    std::atomic<std::uint64_t> version_{1};
 };
 
 }  // namespace a2

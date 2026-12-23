@@ -4,14 +4,17 @@ All2it itself is under the MIT License (see `LICENSE`).
 
 | Component | Where | License |
 |---|---|---|
-| Qt 6.8 (Core, Gui, Widgets, Network, Pdf and their plugins) | separate shared libraries next to the program | GNU LGPL 3.0 (`LGPL-3.0.txt`, which refers to `GPL-3.0.txt`) |
+| Qt 6.8, on Windows for ARM 6.9 (Core, Gui, Widgets, Network, Pdf and their plugins) | separate shared libraries next to the program | GNU LGPL 3.0 (`LGPL-3.0.txt`, which refers to `GPL-3.0.txt`) |
 | PDFium | inside the Qt Pdf library | BSD 3-Clause (below) and Apache 2.0 (`Apache-2.0.txt`) |
 | SQLite | Windows: part of the system. Linux and macOS: system or bundled library | Public domain |
 | Microsoft Visual C++ runtime (Windows only) | shared libraries next to the program | Microsoft redistributable terms |
+| ONNX Runtime 1.22 | separate shared library next to the program | MIT (`ONNXRuntime-MIT.txt`, further components in `ONNXRuntime-ThirdPartyNotices.txt`) |
+| multilingual-e5-small | not in any package; downloaded on request | MIT |
 | GoogleTest | tests only, not in any package | BSD 3-Clause |
 
 Qt is linked dynamically. You may replace the Qt libraries with your own build of the same version.
-The Qt source code is available at <https://download.qt.io/archive/qt/6.8/6.8.3/>. Qt contains further third-party
+The Qt source code is available at <https://download.qt.io/archive/qt/6.8/6.8.3/>
+(Windows on ARM: <https://download.qt.io/archive/qt/6.9/6.9.3/>). Qt contains further third-party
 code (FreeType, HarfBuzz, libpng, zlib, PCRE2 and others). The complete list with license texts is published at
 <https://doc.qt.io/qt-6.8/licenses-used-in-qt.html> and <https://doc.qt.io/qt-6.8/qtpdf-licensing.html>.
 

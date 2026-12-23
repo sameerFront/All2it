@@ -1,4 +1,9 @@
 #include <gtest/gtest.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <signal.h>
+#endif
 #include "content/content_indexer.h"
 #include "content/worker_process.h"
 #include "indexing/index_coordinator.h"
@@ -32,11 +37,16 @@ TEST(Worker, RendersPictures) {
 TEST(Worker, SurvivesBeingKilledAndTimeouts) {
     WorkerProcess p({100, 512, false});
     extractText(p, kData + "/teal.png");
+#ifdef _WIN32
     const HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, p.processId());  // our own child
     ASSERT_NE(h, nullptr);
     TerminateProcess(h, 9);
     WaitForSingleObject(h, 5000);
     CloseHandle(h);
+#else
+    ASSERT_EQ(kill(static_cast<pid_t>(p.processId()), SIGKILL), 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+#endif
     EXPECT_EQ(extractText(p, kData + "/letter.docx").head.status, Status::Crashed);
     EXPECT_EQ(extractText(p, kData + "/letter.docx").head.status, Status::Ok);
     EXPECT_EQ(extractText(p, kData + "/letter.docx", std::chrono::milliseconds(-1000)).head.status == Status::Ok, false);
@@ -135,6 +145,7 @@ TEST(ContentIndexer, FollowsTheFileSystem) {
     EXPECT_TRUE(eventually([&] { return indexer.status().indexed == 1 && hits("zebra") == 0; }, std::chrono::seconds(40)));
     co.stop(false);
 }
+#ifdef _WIN32
 TEST(Ocr, ReadsTextFromAPictureInTheSandbox) {
     // Draw words with GDI so the test needs no binary sample.
     TempDir d;
@@ -153,7 +164,8 @@ TEST(Ocr, ReadsTextFromAPictureInTheSandbox) {
     writeFile(d / L"scan.bmp", std::string(reinterpret_cast<char*>(&fh), 14) + std::string(reinterpret_cast<char*>(&bi.bmiHeader), 40) + std::string(static_cast<char*>(bits), 900 * 3 * 200));
     DeleteDC(dc); DeleteObject(bmp); DeleteObject(font);
     WorkerProcess p({100, 1024, false});
-    const auto r = extractText(p, toUtf8((d / L"scan.bmp").wstring()), std::chrono::seconds(60), worker::kOcrImages);
+    const auto r = extractText(p, utf8(d / L"scan.bmp"), std::chrono::seconds(60), worker::kOcrImages);
     ASSERT_EQ(r.head.status, Status::Ok);
     EXPECT_NE(asciiLowered(r.payload).find("warehouse"), std::string::npos) << r.payload;
 }
+#endif

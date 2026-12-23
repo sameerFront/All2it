@@ -46,7 +46,7 @@ bool WorkerProcess::start() {
     if (exe_.empty()) {
         std::wstring p(32768, L'\0');
         p.resize(GetModuleFileNameW(nullptr, p.data(), static_cast<DWORD>(p.size())));
-        exe_ = p.substr(0, p.find_last_of(L'\\') + 1) + L"All2itWorker.exe";
+        exe_ = std::filesystem::path(p).parent_path() / (program_ + ".exe");
     }
     job_ = win::UniqueHandle(CreateJobObjectW(nullptr, nullptr));
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
@@ -77,7 +77,8 @@ bool WorkerProcess::start() {
     si.StartupInfo.hStdInput = childIn.get();
     si.StartupInfo.hStdOutput = childOut.get();
     si.lpAttributeList = list;
-    std::wstring cmd = L"\"" + exe_ + L"\"" + (limits_.background ? L" --background" : L"");
+    std::wstring cmd = L"\"" + exe_.wstring() + L"\"" + (limits_.background ? L" --background" : L"");
+    if (!argument_.empty()) cmd += L" \"" + argument_.wstring() + L"\"";  // a folder without trailing separator, so the quoting is safe
     const DWORD flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
     PROCESS_INFORMATION pi{};
     const win::UniqueHandle token = lowIntegrityToken();

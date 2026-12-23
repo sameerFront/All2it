@@ -12,6 +12,7 @@
 #include <QPushButton>
 #include <QStyle>
 
+#include "common/path.h"
 #include "core/query.h"
 #include "ui/theme.h"
 
@@ -44,8 +45,10 @@ FilterBar::FilterBar(QWidget* parent) : QWidget(parent) {
     };
     names_ = segment(tr("Names"), "first", tr("Search file and folder names"));
     contents_ = segment(tr("Contents"), "last", tr("Search inside documents"));
+    meaning_ = segment(tr("Meaning"), "last", tr("Describe what a document is about, in your own words"));
     names_->setChecked(true);
-    connect(contents_, &QToolButton::toggled, this, &FilterBar::modeChanged);
+    offerMeaning(false);
+    connect(group, &QButtonGroup::buttonToggled, this, [this](QAbstractButton*, bool on) { if (on) Q_EMIT modeChanged(); });
     l->addLayout(segments);
     l->addSpacing(space::s);
 
@@ -74,6 +77,15 @@ FilterBar::FilterBar(QWidget* parent) : QWidget(parent) {
 }
 
 bool FilterBar::contentMode() const { return contents_->isChecked(); }
+bool FilterBar::meaningMode() const { return meaning_->isChecked(); }
+void FilterBar::setMeaningMode(bool on) { (on ? meaning_ : names_)->setChecked(true); }
+void FilterBar::offerMeaning(bool on) {
+    if (!on && meaning_->isChecked()) names_->setChecked(true);
+    meaning_->setVisible(on);
+    contents_->setProperty("position", on ? "middle" : "last");  // only the ends of the row are rounded
+    contents_->style()->unpolish(contents_);
+    contents_->style()->polish(contents_);
+}
 void FilterBar::setContentMode(bool on) { (on ? contents_ : names_)->setChecked(true); }
 
 QToolButton* FilterBar::chip(const QString& title, QString FilterState::*field, const QVector<Choice>& choices, bool custom) {
@@ -189,7 +201,7 @@ AdvancedFiltersDialog::AdvancedFiltersDialog(const FilterState& s, QWidget* pare
     size_ = line(tr("&Size"), s.size, tr(">100MB, or 1MB..5MB"));
     modified_ = line(tr("&Modified"), s.modified, tr("today, 7d, 2024-05, or 2024-01..2024-06"));
     created_ = line(tr("&Created"), s.created, tr("same forms as Modified"));
-    location_ = line(tr("&Location"), s.location, tr("D:\\Projects"));
+    location_ = line(tr("&Location"), s.location, kSep == '\\' ? QStringLiteral("D:\\Projects") : QDir::homePath() + "/Projects");
     outer->addLayout(f);
     auto* grid = new QFormLayout;
     grid->setHorizontalSpacing(space::l);

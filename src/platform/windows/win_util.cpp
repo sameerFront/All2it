@@ -39,8 +39,8 @@ static void throttleProcess(bool optOut) {
     if (optOut) s.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;  // StateMask 0: never throttle
     SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &s, sizeof s);
 }
-FullSpeed::FullSpeed() { if (g_fullSpeed++ == 0) throttleProcess(true); }
-FullSpeed::~FullSpeed() { if (--g_fullSpeed == 0) throttleProcess(false); }
+void beginFullSpeed() { if (g_fullSpeed++ == 0) throttleProcess(true); }
+void endFullSpeed() { if (--g_fullSpeed == 0) throttleProcess(false); }
 void keepThreadFast() {
     THREAD_POWER_THROTTLING_STATE s{THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_EXECUTION_SPEED, 0};
     SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &s, sizeof s);

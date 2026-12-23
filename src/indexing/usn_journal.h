@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "common/types.h"
+#include "platform/system.h"
 #include "platform/windows/win_util.h"
 
 namespace a2 {
@@ -35,15 +36,8 @@ private:
     std::vector<char> buf_;
 };
 
-// Current metadata of a file found by its id.
-struct ResolvedFile {
-    enum class Status { Found, Gone, Unreadable, VolumeGone } status = Status::Gone;
-    std::string name;       // last path component
-    std::wstring path;      // relative to the volume, starts with '\'
-    FileRecord record;      // name not set
-    unsigned links = 1;
-};
+using sys::ResolvedFile;
 ResolvedFile resolveFileId(HANDLE volumeHint, std::uint64_t id);
-ResolvedFile resolvePath(const std::wstring& path);  // same data, starting from a path
+ResolvedFile resolvePath(const std::wstring& path);
 
 }  // namespace a2

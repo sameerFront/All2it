@@ -1,11 +1,10 @@
 #include "application/search_service.h"
 
-#include <windows.h>
-
+#include <algorithm>
 #include <unordered_map>
 
 #include "common/log.h"
-#include "platform/windows/win_util.h"
+#include "platform/system.h"
 
 namespace a2 {
 namespace {
@@ -53,9 +52,9 @@ void SearchService::cancel() {
 }
 
 void SearchService::loop() {
-    SetThreadDescription(GetCurrentThread(), L"a2 search");
-    win::keepThreadFast();
-    runner_.run(runner_.width() * 4, [](std::size_t, unsigned) { win::keepThreadFast(); Sleep(1); });  // reaches every pool thread
+    sys::setThreadName("a2 search");
+    sys::keepThreadFast();
+    runner_.run(runner_.width() * 4, [](std::size_t, unsigned) { sys::keepThreadFast(); std::this_thread::sleep_for(std::chrono::milliseconds(1)); });  // reaches every pool thread
     for (;;) {
         std::unique_ptr<SearchRequest> r;
         std::uint64_t ticket;
@@ -152,6 +151,18 @@ SearchResponse SearchService::execute(const SearchRequest& r, const std::atomic<
         };
     }
     res.result = executeSearch(index_, *res.query->root, o, runner_);
+    if (r.sort == SortKey::Relevance)
+        for (const auto& [node, keys] : content) {
+            if (node->mask != kAbout) continue;
+            std::unordered_map<std::uint64_t, std::size_t> place;  // look-ups by meaning return the best match first
+            for (std::size_t i = 0; i < keys.size(); ++i) place.emplace(keys[i].second * 64 + keys[i].first, i);
+            const auto l = index_.read();
+            if (index_.epoch() != res.result.epoch) break;
+            // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): mistaken about the captured structured binding
+            const auto at = [&](EntryRef e) { const auto it = place.find(index_.id(e) * 64 + index_.volume(e)); return it == place.end() ? keys.size() : it->second; };
+            std::stable_sort(res.result.refs.begin(), res.result.refs.end(), [&](EntryRef a, EntryRef b) { return at(a) < at(b); });
+            break;
+        }
     res.result.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (!res.result.cancelled && res.result.refs.size() <= kCacheMaxRefs && !res.query->usesContent()) {
         std::lock_guard l(cacheMutex_);

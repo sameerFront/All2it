@@ -16,7 +16,8 @@
 #include <QUrl>
 
 #include "application/export.h"
-#include "platform/windows/shell.h"
+#include "common/path.h"
+#include "platform/shell.h"
 #include "ui/bulk_rename_dialog.h"
 #include "ui/filter_bar.h"
 #include "ui/format.h"
@@ -88,7 +89,7 @@ void MainWindow::contextMenu(const QPoint& global) {
 }
 
 void MainWindow::openPath(const QString& path) {
-    // Opening hands the file to Windows exactly as a double-click in Explorer does, including its security prompts.
+    // Opening hands the file to the system exactly as a double-click in its file manager does, including its security prompts.
     if (const QString e = shell::open(path); !e.isEmpty()) QMessageBox::warning(this, tr("This item could not be opened"), QFileInfo(path).fileName() + "\n\n" + e);
 }
 void MainWindow::openSelected() {
@@ -101,24 +102,24 @@ void MainWindow::openSelected() {
 void MainWindow::openFolder(const QStringList& paths) {
     if (paths.isEmpty()) return;
     remember();
-    if (const QString e = shell::revealInExplorer(paths); !e.isEmpty()) QMessageBox::warning(this, tr("The folder could not be opened"), e);
+    if (const QString e = shell::revealInFolder(paths); !e.isEmpty()) QMessageBox::warning(this, tr("The folder could not be opened"), e);
 }
 void MainWindow::openWithDialog() {
     const QStringList p = view_->selectedPaths();
     if (p.size() != 1) return;
-    if (const QString e = shell::openWith(p[0], reinterpret_cast<HWND>(winId())); !e.isEmpty()) QMessageBox::warning(this, tr("This item could not be opened"), e);
+    if (const QString e = shell::openWith(p[0], this); !e.isEmpty()) QMessageBox::warning(this, tr("This item could not be opened"), e);
 }
 void MainWindow::showProperties() {
     const QStringList p = view_->selectedPaths();
     if (p.isEmpty()) return;
-    if (const QString e = shell::showProperties(p.mid(0, 1000), reinterpret_cast<HWND>(winId())); !e.isEmpty()) QMessageBox::warning(this, tr("The properties could not be shown"), e);
+    if (const QString e = shell::showProperties(p.mid(0, 1000), this); !e.isEmpty()) QMessageBox::warning(this, tr("The properties could not be shown"), e);
 }
 
 void MainWindow::copyText(bool namesOnly) {
     QStringList p = view_->selectedPaths();
     if (p.isEmpty()) return;
-    if (namesOnly) for (auto& x : p) x = x.section('\\', -1);
-    QGuiApplication::clipboard()->setText(p.join("\r\n"));
+    if (namesOnly) for (auto& x : p) x = x.section(QLatin1Char(kSep), -1);
+    QGuiApplication::clipboard()->setText(p.join(kSep == '\\' ? "\r\n" : "\n"));
     notify(p.size() == 1 ? (namesOnly ? tr("Name copied") : tr("Path copied")) : (namesOnly ? tr("%1 names copied") : tr("%1 paths copied")).arg(formatCount(static_cast<quint64>(p.size()))));
 }
 void MainWindow::copyFiles() {
@@ -151,7 +152,7 @@ bool MainWindow::startOperation(const FileOperation& op) {
 void MainWindow::operationFinished(const FileOperation& op, const FileOperationResult& r) {
     using K = FileOperation::Kind;
     const QString n = formatCount(static_cast<quint64>(r.succeeded));
-    QString done = op.kind == K::Copy ? tr("%1 items copied").arg(n) : op.kind == K::Move ? tr("%1 items moved").arg(n) : op.kind == K::Recycle ? tr("%1 items moved to the Recycle Bin").arg(n) : tr("%1 items deleted").arg(n);
+    QString done = op.kind == K::Copy ? tr("%1 items copied").arg(n) : op.kind == K::Move ? tr("%1 items moved").arg(n) : op.kind == K::Recycle ? tr("%1 items moved to the %2").arg(n, shell::trashName()) : tr("%1 items deleted").arg(n);
     if (r.cancelled) done = tr("Cancelled. %1").arg(done);
     if (r.skipped) done += tr(", %1 skipped").arg(r.skipped);
     if (!r.failures.isEmpty()) done += tr(", %1 failed").arg(r.failures.size());
@@ -167,9 +168,9 @@ void MainWindow::operationFinished(const FileOperation& op, const FileOperationR
 
 void MainWindow::recycle(const QStringList& paths) {
     if (paths.isEmpty()) return;
-    const QString title = paths.size() == 1 ? tr("Move to the Recycle Bin?") : tr("Move %1 items to the Recycle Bin?").arg(formatCount(static_cast<quint64>(paths.size())));
+    const QString title = paths.size() == 1 ? tr("Move to the %1?").arg(shell::trashName()) : tr("Move %1 items to the %2?").arg(formatCount(static_cast<quint64>(paths.size())), shell::trashName());
     // Several items are always confirmed; the question can be switched off only for single ones.
-    if ((ctx_.settings.confirmRecycle || paths.size() > 1) && !confirm(window(), title, listed(paths), tr("Move to Recycle Bin"), false)) return;
+    if ((ctx_.settings.confirmRecycle || paths.size() > 1) && !confirm(window(), title, listed(paths), tr("Move to %1").arg(shell::trashName()), false)) return;
     startOperation({FileOperation::Kind::Recycle, paths, {}, {}});
 }
 

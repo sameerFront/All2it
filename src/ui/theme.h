@@ -7,6 +7,8 @@
 class QApplication;
 class QWidget;
 
+class QPainter;
+
 namespace a2::ui {
 
 // Design tokens. Every colour and distance used in the interface comes from here.
@@ -24,6 +26,8 @@ enum class Glyph : char16_t {
     Refresh = 0xE72C, Pause = 0xE769, Play = 0xE768, Warning = 0xE7BA, Check = 0xE73E, Document = 0xE8A5, Text = 0xE8D2, Calendar = 0xE787, Tag = 0xE8EC, Ruler = 0xECC6,
     Panel = 0xE8A0, Command = 0xE945, Save = 0xE74E, Export = 0xEDE1, Lock = 0xE72E, Tools = 0xE90F, Pie = 0xEB05, Keyboard = 0xE765, Hidden = 0xED1A, MoveTo = 0xE8DE, Offline = 0xEB5E, Book = 0xE82D
 };
+
+void drawGlyph(QPainter& p, Glyph g, int size, const QColor& color);  // without an icon font
 
 class Theme : public QObject {
     Q_OBJECT
@@ -50,7 +54,7 @@ private:
     Mode mode_ = Mode::System;
     Tokens t_{};
     QApplication* app_ = nullptr;
-    QString glyphFont_, textFont_;
+    QString glyphFont_;
 };
 
 }  // namespace a2::ui

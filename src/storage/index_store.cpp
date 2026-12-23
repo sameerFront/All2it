@@ -1,14 +1,12 @@
 #include "storage/index_store.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <cstring>
 #include <vector>
 
 #include "common/crc32.h"
 #include "common/log.h"
-#include "platform/windows/win_util.h"
+#include "platform/system.h"
 
 namespace a2 {
 namespace {
@@ -21,55 +19,38 @@ struct SectionHeader { std::uint32_t tag; std::uint32_t crc; std::uint64_t bytes
 
 class FileWriter {
 public:
-    explicit FileWriter(const std::filesystem::path& p) : h_(CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_FLAG_SEQUENTIAL_SCAN, nullptr)) {}
-    bool ok() const { return h_ && !failed_; }
-    void write(const void* d, std::size_t n) {
-        const auto* p = static_cast<const char*>(d);
-        while (n && ok()) {
-            const auto part = static_cast<DWORD>(std::min<std::size_t>(n, 16u << 20));
-            DWORD w = 0;
-            if (!WriteFile(h_.get(), p, part, &w, nullptr) || w != part) { fail(); return; }
-            p += part;
-            n -= part;
-        }
-    }
+    explicit FileWriter(const std::filesystem::path& p) : f_(sys::File::create(p)), ok_(f_.isOpen()) {}
+    void write(const void* d, std::size_t n) { ok_ = ok_ && f_.write(d, n); }
     template <class T> void section(std::uint32_t tag, const std::vector<T>& v) {
         const SectionHeader h{tag, crc32c(v.data(), v.size() * sizeof(T)), v.size() * sizeof(T)};
         write(&h, sizeof h);
         write(v.data(), v.size() * sizeof(T));
     }
     bool finish() {
-        if (ok() && !FlushFileBuffers(h_.get())) fail();
-        const bool r = ok();
-        h_.reset();
-        return r;
+        ok_ = ok_ && f_.flushToDisk();
+        f_.close();
+        return ok_;
     }
-    DWORD error() const { return error_; }
+    unsigned error() const { return f_.error(); }
 
 private:
-    void fail() { if (!failed_) error_ = GetLastError(); failed_ = true; }
-    win::UniqueHandle h_;
-    bool failed_ = false;
-    DWORD error_ = h_ ? 0 : GetLastError();
+    sys::File f_;
+    bool ok_;
 };
 
 class FileReader {
 public:
-    explicit FileReader(const std::filesystem::path& p) : h_(CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr)) {
-        LARGE_INTEGER s{};
-        if (h_ && GetFileSizeEx(h_.get(), &s)) left_ = static_cast<std::uint64_t>(s.QuadPart);
-    }
-    bool opened() const { return static_cast<bool>(h_); }
+    explicit FileReader(const std::filesystem::path& p) : f_(sys::File::openRead(p)), left_(f_.size()) {}
+    bool opened() const { return f_.isOpen(); }
     bool read(void* d, std::size_t n) {
         if (n > left_) return false;
         auto* p = static_cast<char*>(d);
         left_ -= n;
         while (n) {
-            const auto part = static_cast<DWORD>(std::min<std::size_t>(n, 16u << 20));
-            DWORD r = 0;
-            if (!ReadFile(h_.get(), p, part, &r, nullptr) || r != part) return false;
-            p += part;
-            n -= part;
+            const auto r = f_.read(p, n);
+            if (r <= 0) return false;
+            p += r;
+            n -= static_cast<std::size_t>(r);
         }
         return true;
     }
@@ -82,7 +63,7 @@ public:
     }
 
 private:
-    win::UniqueHandle h_;
+    sys::File f_;
     std::uint64_t left_ = 0;
 };
 
@@ -118,7 +99,7 @@ bool IndexStore::save(const FileIndex& ix, std::string* error) {
     auto tmp = file_;
     tmp += ".tmp";
     bool ok;
-    DWORD code = 0;
+    unsigned code = 0;
     {
         // The writer mutex keeps updates out; searches go on because only the shared lock is held.
         const std::lock_guard writer(ix.writerMutex_);
@@ -152,11 +133,11 @@ bool IndexStore::save(const FileIndex& ix, std::string* error) {
         ok = f.finish();
         code = f.error();
     }
-    if (ok && !MoveFileExW(tmp.c_str(), file_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) { ok = false; code = GetLastError(); }
+    if (ok && !sys::replaceFile(tmp, file_)) { ok = false; code = sys::lastError(); }
     if (!ok) {
         std::filesystem::remove(tmp, ec);  // the previous snapshot is untouched
-        log::error("index.save_failed", {{"code", static_cast<unsigned>(code)}});
-        if (error) *error = win::errorText(code);
+        log::error("index.save_failed", {{"code", code}});
+        if (error) *error = sys::errorText(code);
     }
     return ok;
 }
@@ -171,6 +152,7 @@ IndexStore::LoadResult IndexStore::load(FileIndex& ix) {
         ix.extIds_.clear();
         ix.extIds_.emplace(std::string(), std::uint16_t{0});
         ix.rebuildDerived();
+        ix.moved_ = {};
         ix.epoch_.fetch_add(1);
         ix.version_.fetch_add(1);
     };

@@ -16,6 +16,7 @@ class QStackedWidget;
 class QTableWidget;
 
 namespace a2::ui {
+class ModelPanel;
 
 class SettingsDialog : public QDialog {
     Q_OBJECT
@@ -47,7 +48,8 @@ private:
     QTableWidget* drives_;
     QPlainTextEdit *extra_, *excluded_, *patterns_;
     QLineEdit* excludedExtensions_;
-    QCheckBox *content_, *ocr_;
+    QCheckBox *content_, *ocr_, *meaning_ = nullptr;
+    ModelPanel* model_ = nullptr;
     QPlainTextEdit *contentFolders_, *contentExtensions_;
     QSpinBox *maxFile_, *maxPages_, *timeout_, *cpu_, *workers_;
     QCheckBox* history_;

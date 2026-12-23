@@ -23,10 +23,13 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include "platform/volumes.h"
+#include "common/path.h"
 #include "content/worker_protocol.h"
-#include "platform/windows/shell.h"
+#include "platform/shell.h"
 #include "ui/format.h"
 #include "ui/hotkey.h"
+#include "ui/model_panel.h"
 #include "ui/theme.h"
 
 namespace a2::ui {
@@ -125,7 +128,7 @@ QWidget* SettingsDialog::generalPage() {
     f->setHorizontalSpacing(space::xl);
     f->setVerticalSpacing(space::m);
     theme_ = new QComboBox(w);
-    theme_->addItems({tr("Same as Windows"), tr("Light"), tr("Dark")});
+    theme_->addItems({tr("Same as the system"), tr("Light"), tr("Dark")});
     theme_->setCurrentIndex(static_cast<int>(s.theme));
     f->addRow(tr("&Theme"), theme_);
     density_ = new QComboBox(w);
@@ -143,7 +146,7 @@ QWidget* SettingsDialog::generalPage() {
     hideHidden_ = check(tr("Leave hidden files out of results"), s.hideHidden);
     hideSystem_ = check(tr("Leave system files out of results"), s.hideSystem);
     tray_ = check(tr("Keep running in the notification area when the window is closed"), s.closeToTray);
-    autostart_ = check(tr("Start with Windows"), s.startWithWindows);
+    autostart_ = check(tr("Start when I log in"), s.startWithWindows);
     if (ctx_.data.portable) { autostart_->setEnabled(false); autostart_->setToolTip(tr("Not available in portable mode")); }
     hotkeyOn_ = check(tr("Open quick search from anywhere with"), s.hotkeyEnabled);
     hotkey_ = new QKeySequenceEdit(QKeySequence(s.hotkey, QKeySequence::PortableText), w);
@@ -151,8 +154,13 @@ QWidget* SettingsDialog::generalPage() {
     hotkey_->setMaximumWidth(220);
     hotkey_->setEnabled(s.hotkeyEnabled);
     connect(hotkeyOn_, &QCheckBox::toggled, hotkey_, &QWidget::setEnabled);
+    if (!GlobalHotkey::supported()) {
+        hotkeyOn_->setEnabled(false);
+        hotkey_->setEnabled(false);
+        hotkeyOn_->setToolTip(tr("This desktop does not let programs register shortcuts. In its keyboard settings, add one that runs: all2it --quick"));
+    }
     f->addRow(QString(), hotkey_);
-    recycleConfirm_ = check(tr("Ask before moving items to the Recycle Bin"), s.confirmRecycle);
+    recycleConfirm_ = check(tr("Ask before moving items to the %1").arg(shell::trashName()), s.confirmRecycle);
     permanent_ = check(tr("Allow permanent deletion with Shift+Delete (always asks first)"), s.allowPermanentDelete);
     delay_ = new QSpinBox(w);
     delay_->setRange(0, 1000);
@@ -242,12 +250,12 @@ QWidget* SettingsDialog::indexingPage() {
         drives_->setItem(r, 4, st);
     };
     for (const auto& v : ctx_.indexing().volumes) {
-        if (v.root.size() != 2) continue;
+        if (!sys::isVolumeRoot(v.key, v.root)) continue;
         const QString key = QString::fromStdString(v.key);
         known << key;
         add(key, QString::fromStdString(v.label.empty() ? v.root : v.label + " (" + v.root + ")"), &v, true);
     }
-    for (const auto& v : win::enumerateVolumes()) {
+    for (const auto& v : sys::enumerateVolumes()) {
         const QString key = QString::fromStdString(v.key);
         if (v.network || known.contains(key)) continue;
         add(key, QString::fromStdString(v.label.empty() ? v.root : v.label + " (" + v.root + ")"), nullptr, !qt(s.indexing.disabledVolumes).contains(key));
@@ -262,6 +270,7 @@ QWidget* SettingsDialog::indexingPage() {
     fast->setToolTip(tr("Reads the drive's file table directly. Windows asks for administrator permission once; All2it itself keeps running without it."));
     row->addWidget(rescan);
     row->addWidget(fast);
+    fast->setVisible(shell::hasFastScan());
     row->addStretch(1);
     l->addLayout(row);
     const auto scan = [this](bool mft) {
@@ -326,7 +335,7 @@ QWidget* SettingsDialog::contentPage() {
     content_ = new QCheckBox(tr("Search inside documents"), w);
     content_->setChecked(c.enabled);
     l->addWidget(content_);
-    l->addWidget(note(tr("All2it then reads the files in the folders below and keeps their text in an index on this PC. The text never leaves your computer. Anyone who can open your Windows account can also read this index."), w));
+    l->addWidget(note(tr("All2it then reads the files in the folders below and keeps their text in an index on this %1. The text never leaves it. Anyone who can open your user account can also read this index.").arg(shell::computerName()), w));
     const auto title = [&](const QString& t) { auto* x = new QLabel(t, w); x->setObjectName("title"); l->addWidget(x); };
     title(tr("Folders to read"));
     contentFolders_ = new QPlainTextEdit(c.folders.join('\n'), w);
@@ -357,6 +366,7 @@ QWidget* SettingsDialog::contentPage() {
     l->addWidget(contentExtensions_);
     ocr_ = new QCheckBox(tr("Also recognise text in pictures (slow; uses the recognition built into Windows)"), w);
     ocr_->setChecked(c.ocrImages);
+    ocr_->setVisible(shell::hasOcr());
     l->addWidget(ocr_);
     auto* f = new QFormLayout;
     f->setHorizontalSpacing(space::xl);
@@ -376,6 +386,14 @@ QWidget* SettingsDialog::contentPage() {
     cpu_->setFixedWidth(200);
     workers_ = spin(tr("Files read at the same time"), 1, 8, c.workers, {});
     l->addLayout(f);
+    if (AppContext::meaningAvailable()) {
+        title(tr("Search by meaning"));
+        meaning_ = new QCheckBox(tr("Also find documents that match a description, in any wording (Arabic, English and about 90 more languages)"), w);
+        meaning_->setChecked(c.meaning);
+        l->addWidget(meaning_);
+        model_ = new ModelPanel(ctx_, w);
+        l->addWidget(model_);
+    }
     const ContentStatus& st = ctx_.contentStatus();
     l->addWidget(note(tr("%1 documents indexed, %2 waiting, %3 could not be read. The content index uses %4 on disk.")
                           .arg(formatCount(st.indexed), formatCount(st.pending), formatCount(st.failed), formatSize(st.databaseBytes)), w));
@@ -400,6 +418,7 @@ QWidget* SettingsDialog::contentPage() {
         m.exec();
         if (m.clickedButton() != yes || !ctx_.content()) return;
         ctx_.content()->clear();
+        if (ctx_.meaning()) ctx_.meaning()->clear();
         clear->setEnabled(false);
     });
     return w;
@@ -443,7 +462,7 @@ QWidget* SettingsDialog::privacyPage() {
     auto* l = new QVBoxLayout(w);
     l->setContentsMargins(0, 0, 0, 0);
     l->setSpacing(space::m);
-    l->addWidget(note(tr("All2it works entirely on this PC. It has no network features, sends no statistics and needs no account."), w));
+    l->addWidget(note(tr("All2it works entirely on this %1. It sends no statistics and needs no account. It uses the network only if you press Download for the language model in the Contents settings.").arg(shell::computerName()), w));
     history_ = new QCheckBox(tr("Remember recent searches"), w);
     history_->setChecked(ctx_.settings.historyEnabled);
     l->addWidget(history_);
@@ -497,8 +516,8 @@ QWidget* SettingsDialog::aboutPage() {
     auto* name = new QLabel(QStringLiteral("All2it " A2_VERSION), w);
     name->setFont(Theme::instance().font(15, 600));
     l->addWidget(name);
-    l->addWidget(note(tr("Fast file search for Windows."), w));
-    l->addWidget(note(tr("Uses Qt %1 under the GNU LGPL version 3, including PDFium (BSD and Apache 2.0). Qt is linked as separate DLL files, which you may replace. Full texts are in the licenses folder beside the program.").arg(qVersion()), w));
+    l->addWidget(note(tr("Fast, private file search. Version %1.").arg(QCoreApplication::applicationVersion()), w));
+    l->addWidget(note(tr("Uses Qt %1 under the GNU LGPL version 3, including PDFium (BSD and Apache 2.0). Qt is linked as separate library files, which you may replace. Full texts are in the licenses folder that comes with the program.").arg(qVersion()), w));
     const auto usage = shell::processUsage();
     l->addWidget(note(tr("Memory in use: %1. Files known: %2.").arg(formatSize(usage.privateBytes), formatCount([this] { quint64 n = 0; for (const auto& v : ctx_.indexing().volumes) n += v.entries; return n; }())), w));
     return w;
@@ -509,7 +528,7 @@ void SettingsDialog::save() {
     const QString hot = hotkey_->keySequence().toString(QKeySequence::PortableText);
     if (hotkeyOn_->isChecked() && !GlobalHotkey::usable(hotkey_->keySequence())) {
         showPage("general");
-        QMessageBox::warning(this, tr("This shortcut cannot be used"), tr("Combine a letter or number with Ctrl, Alt or the Windows key."));
+        QMessageBox::warning(this, tr("This shortcut cannot be used"), kSep == '\\' ? tr("Combine a letter or number with Ctrl, Alt or the Windows key.") : tr("Combine a letter or number with Ctrl, Alt or the Super or Command key."));
         return;
     }
     QHash<QString, QString> used;
@@ -564,6 +583,7 @@ void SettingsDialog::save() {
     c.extensions.clear();
     for (QString e : contentExtensions_->toPlainText().split(separators, Qt::SkipEmptyParts)) { e = e.toLower().remove('.').remove('*'); if (!e.isEmpty() && !c.extensions.contains(e)) c.extensions << e; }
     c.ocrImages = ocr_->isChecked();
+    if (meaning_) c.meaning = meaning_->isChecked();
     c.maxFileMB = maxFile_->value();
     c.maxPages = maxPages_->value();
     c.timeoutSeconds = timeout_->value();

@@ -13,6 +13,8 @@
 #include <memory>
 
 #include "ui/command_palette.h"
+#include "platform/volumes.h"
+#include "platform/shell.h"
 #include "ui/filter_bar.h"
 #include "ui/main_window.h"
 #include "ui/preview_panel.h"
@@ -46,7 +48,7 @@ void MainWindow::buildActions() {
     add("copyTo", tr("Copy to folder…"), Glyph::MoveTo, "", [this] { transfer(false); });
     add("moveTo", tr("Move to folder…"), Glyph::MoveTo, "", [this] { transfer(true); });
     add("rename", tr("Rename…"), Glyph::Rename, "F2", [this] { renameSelected(); }, view_);
-    add("recycle", tr("Move to Recycle Bin"), Glyph::Delete, "Del", [this] { recycle(view_->selectedPaths()); }, view_);
+    add("recycle", tr("Move to %1").arg(shell::trashName()), Glyph::Delete, "Del", [this] { recycle(view_->selectedPaths()); }, view_);
     add("delete", tr("Delete permanently…"), Glyph::Delete, "Shift+Del", [this] { removePermanently(); }, view_);
     add("properties", tr("Properties"), Glyph::Info, "Alt+Return", [this] { showProperties(); }, view_);
     add("favorite", tr("Add folder to favorites"), Glyph::Star, "Ctrl+D", [this] { addFavorite(); });
@@ -175,7 +177,7 @@ void MainWindow::saveSearch() {
     const QString suggested = search_->text().trimmed().isEmpty() ? filters_->state().toQuery() : search_->text().trimmed();
     const QString name = QInputDialog::getText(this, tr("Save search"), tr("Name:"), QLineEdit::Normal, suggested, &ok).trimmed();
     if (!ok || name.isEmpty()) return;
-    const SavedSearch s{name, search_->text(), filters_->state(), filters_->contentMode(), search_->regex(), search_->caseSensitive(), search_->matchPath()};
+    const SavedSearch s{name, filters_->meaningMode() ? "about:\"" + search_->text().remove('"') + '"' : search_->text(), filters_->state(), filters_->contentMode(), search_->regex(), search_->caseSensitive(), search_->matchPath()};
     auto& all = ctx_.settings.saved;
     const auto same = std::find_if(all.begin(), all.end(), [&](const SavedSearch& x) { return x.name.compare(name, Qt::CaseInsensitive) == 0; });
     if (same != all.end()) *same = s;
@@ -219,10 +221,10 @@ bool showWelcome(AppContext& ctx, QWidget* parent) {
         l->addSpacing(space::s);
         l->addWidget(x);
     };
-    note(QObject::tr("All2it first reads the names of your files once, which takes from a few seconds to a few minutes. After that it keeps itself up to date. Everything stays on this PC."));
+    note(QObject::tr("All2it first reads the names of your files once, which takes from a few seconds to a few minutes. After that it keeps itself up to date. Everything stays on this %1.").arg(shell::computerName()));
     head(QObject::tr("Drives to search"));
     QVector<QPair<QCheckBox*, std::string>> drives;
-    for (const auto& v : win::enumerateVolumes()) {
+    for (const auto& v : sys::enumerateVolumes()) {
         if (v.network) continue;
         auto* c = new QCheckBox(QString::fromStdString(v.label.empty() ? v.root : v.label + " (" + v.root + ")"), &d);
         c->setChecked(true);
@@ -232,8 +234,8 @@ bool showWelcome(AppContext& ctx, QWidget* parent) {
     head(QObject::tr("Optional"));
     auto* content = new QCheckBox(QObject::tr("Also search inside the files in my Documents folder"), &d);
     l->addWidget(content);
-    note(QObject::tr("All2it would then read those files and keep their text in an index on this PC. You can change this at any time."));
-    auto* autostart = new QCheckBox(QObject::tr("Start with Windows"), &d);
+    note(QObject::tr("All2it would then read those files and keep their text in an index on this %1. You can change this at any time.").arg(shell::computerName()));
+    auto* autostart = new QCheckBox(QObject::tr("Start when I log in"), &d);
     autostart->setEnabled(!ctx.data.portable);
     l->addWidget(autostart);
     l->addSpacing(space::s);

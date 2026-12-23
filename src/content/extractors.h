@@ -13,7 +13,9 @@ struct Result { worker::Status status = worker::Status::Ok; QString text; bool t
 Result text(const QString& path, const Limits& limits);
 
 struct Picture { worker::Status status = worker::Status::Ok; int width = 0, height = 0, pages = 0; QByteArray pixels; };
-Picture image(const QString& path, int maxWidth, int maxHeight, int page);  // pictures through Windows codecs, PDF pages through PDFium
+Picture image(const QString& path, int maxWidth, int maxHeight, int page);  // also pages of PDF files
+
+Picture decodePicture(const QString& path, int maxWidth, int maxHeight);  // Windows codecs, or the Qt image formats elsewhere
 
 // Exposed for tests.
 bool decodeText(const QByteArray& raw, QString& out);  // false: the data is binary

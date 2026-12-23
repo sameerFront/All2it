@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QStyle>
 
+#include "common/path.h"
 #include "ui/theme.h"
 
 namespace a2::ui {
@@ -43,7 +44,7 @@ SearchField::SearchField(QWidget* parent) : QFrame(parent) {
     clear_->hide();
     case_ = toggle("Aa", tr("Match case"), tr("Match case"));
     regex_ = toggle(".*", tr("Regular expression"), tr("Treat the whole search text as a regular expression"));
-    path_ = toggle("a\\b", tr("Match path"), tr("Search in the complete path, not only in names"));
+    path_ = toggle(kSep == '\\' ? "a\\b" : "a/b", tr("Match path"), tr("Search in the complete path, not only in names"));
     history_ = new QAction(tr("Recent searches"), this);
     history_->setShortcut(QKeySequence("Alt+Down"));
     auto* recent = new QToolButton(this);

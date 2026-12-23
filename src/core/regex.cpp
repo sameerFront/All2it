@@ -171,7 +171,7 @@ private:
             // Matched against both the original and the folded name, so the folded form is the one that matters.
             const char32_t one[] = {a};
             std::wstring w;
-            if (one[0] < 0x10000) w += static_cast<wchar_t>(one[0]);
+            if (sizeof(wchar_t) == 4 || one[0] < 0x10000) w += static_cast<wchar_t>(one[0]);
             const std::string f = foldText(toUtf8(w));
             const char* q = f.data();
             if (!f.empty()) { const char32_t fc = nextCodePoint(q, f.data() + f.size()); if (q == f.data() + f.size()) r.push_back({fc, fc}); }

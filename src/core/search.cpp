@@ -11,6 +11,7 @@
 #include <unordered_map>
 
 #include "common/parallel_sort.h"
+#include "common/path.h"
 #include "common/unicode.h"
 #include "core/regex.h"
 #include "core/string_search.h"
@@ -179,7 +180,7 @@ private:
     }
 
     void buildPathStates(Pred& p, const PathAutomaton& a, const std::string& text) {
-        const auto cut = text.rfind('\\');
+        const auto cut = text.rfind(kSep);
         const auto tailAt = static_cast<std::uint16_t>(cut == std::string::npos ? kUnset : cut + 1);
         if (cut == std::string::npos) p.finder.emplace(text, a.caseSensitive());  // can also match inside a single name
         else p.tail.emplace(text.substr(cut + 1), a.caseSensitive());
@@ -204,12 +205,12 @@ private:
                 while (n--) {
                     const EntryRef c = chain[n];
                     const auto t = textFor(a.caseSensitive(), c);
-                    s = s == kUnset ? a.run(0, t) : a.run(a.run(s, "\\"), t);
+                    s = s == kUnset ? a.run(0, t) : a.run(a.run(s, kSepText), t);
                     std::atomic_ref(st[c]).store(s, std::memory_order_relaxed);
                 }
                 const std::uint16_t mine = std::atomic_ref(st[dirs[i]]).load(std::memory_order_relaxed);
                 // No prefix of the text that ends in a separator is longer than `tailAt`, so the state tells exactly.
-                p.dirState[dirs[i]] = a.accepting(mine) || a.accepting(a.run(mine, "\\")) ? Pred::Below : a.run(mine, "\\") == tailAt ? Pred::Tail : Pred::None;
+                p.dirState[dirs[i]] = a.accepting(mine) || a.accepting(a.run(mine, kSepText)) ? Pred::Below : a.run(mine, kSepText) == tailAt ? Pred::Tail : Pred::None;
             }
         });
     }

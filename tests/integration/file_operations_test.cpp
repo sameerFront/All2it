@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
+#ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#endif
 #include <QDir>
 #include <QFile>
 #include "application/bulk_rename.h"
@@ -10,7 +12,7 @@
 using namespace a2;
 using namespace a2::test;
 using K = FileOperation::Kind;
-static QString q(const std::filesystem::path& p) { return QDir::fromNativeSeparators(QString::fromStdWString(p.wstring())); }
+static QString q(const std::filesystem::path& p) { return QDir::fromNativeSeparators(QString::fromStdString(utf8(p))); }
 static std::string read(const std::filesystem::path& p) { std::ifstream f(p, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
 static const std::atomic<bool> never{false};
 
@@ -38,6 +40,7 @@ TEST(FileOps, FolderIntoItselfAndMissingItemsFailCleanly) {
     EXPECT_EQ(r.failures.size(), 2);
     EXPECT_TRUE(std::filesystem::exists(d / L"f" / L"x"));
 }
+#ifdef _WIN32
 TEST(FileOps, RecycleGoesToTheRecycleBin) {
     TempDir d;
     const std::wstring name = L"a2 recycle test " + std::to_wstring(GetTickCount64()) + L".txt";
@@ -61,6 +64,60 @@ TEST(FileOps, LockedFileIsReported) {
     EXPECT_FALSE(r.failures[0].reason.isEmpty());
     EXPECT_TRUE(std::filesystem::exists(d / L"busy.txt"));
 }
+#else
+TEST(FileOps, TrashKeepsTheFile) {
+    // The trash of the home folder, never the one of the temporary folder, which many systems do not have.
+    const std::filesystem::path home = QDir::homePath().toStdString();
+    const std::string name = "a2 trash test " + std::to_string(std::random_device{}()) + ".txt";
+    writeFile(home / name, "x");
+    const auto r = FileOperationRunner::run({K::Recycle, {q(home / name)}, {}, {}}, never, {});
+    ASSERT_TRUE(r.failures.isEmpty()) << r.failures[0].reason.toStdString();
+    EXPECT_FALSE(std::filesystem::exists(home / name));
+#ifdef __APPLE__
+    const auto trash = home / ".Trash";
+#else
+    const auto trash = home / ".local/share/Trash/files";
+    EXPECT_TRUE(std::filesystem::remove(home / ".local/share/Trash/info" / (name + ".trashinfo")));
+#endif
+    EXPECT_EQ(read(trash / name), "x");
+    std::filesystem::remove(trash / name);
+}
+TEST(FileOps, ItemsWithoutPermissionAreReported) {
+    if (geteuid() == 0) GTEST_SKIP() << "root may change everything";
+    TempDir d;
+    writeFile(d / L"ro" / L"keep.txt");
+    std::filesystem::permissions(d / L"ro", std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+    const auto r = FileOperationRunner::run({K::Move, {q(d / L"ro" / L"keep.txt")}, q(d.path()), {}}, never, {});
+    EXPECT_FALSE(renameItem(q(d / L"ro" / L"keep.txt"), "other").isEmpty());
+    std::filesystem::permissions(d / L"ro", std::filesystem::perms::owner_all);
+    ASSERT_EQ(r.failures.size(), 1);
+    EXPECT_TRUE(std::filesystem::exists(d / L"ro" / L"keep.txt"));
+}
+TEST(FileOps, CopyKeepsLinksDatesAndPermissions) {
+    TempDir d;
+    writeFile(d / L"src" / L"run.sh", "#!/bin/sh");
+    std::filesystem::permissions(d / L"src" / L"run.sh", std::filesystem::perms(0750));
+    const auto old = std::filesystem::file_time_type::clock::now() - std::chrono::hours(1000);
+    std::filesystem::last_write_time(d / L"src" / L"run.sh", old);
+    std::filesystem::create_symlink("run.sh", d / L"src" / L"link");
+    std::filesystem::create_directories(d / L"out");
+    const auto r = FileOperationRunner::run({K::Copy, {q(d / L"src")}, q(d / L"out"), {}}, never, {});
+    EXPECT_TRUE(r.failures.isEmpty());
+    const auto copy = d / L"out" / L"src" / L"run.sh";
+    EXPECT_EQ(std::filesystem::status(copy).permissions(), std::filesystem::perms(0750));
+    EXPECT_TRUE(std::chrono::abs(std::filesystem::last_write_time(copy) - old) < std::chrono::seconds(2));
+    EXPECT_EQ(std::filesystem::read_symlink(d / L"out" / L"src" / L"link"), "run.sh");
+}
+TEST(FileOps, ReplaceMergesFolders) {
+    TempDir d;
+    writeFile(d / L"f" / L"new", "1"); writeFile(d / L"f" / L"same", "new");
+    writeFile(d / L"to" / L"f" / L"same", "old"); writeFile(d / L"to" / L"f" / L"other", "2");
+    const auto r = FileOperationRunner::run({K::Move, {q(d / L"f")}, q(d / L"to"), FileOperation::Collision::Replace}, never, {});
+    EXPECT_TRUE(r.failures.isEmpty());
+    EXPECT_FALSE(std::filesystem::exists(d / L"f"));
+    EXPECT_EQ(read(d / L"to" / L"f" / L"same"), "new"); EXPECT_EQ(read(d / L"to" / L"f" / L"other"), "2"); EXPECT_EQ(read(d / L"to" / L"f" / L"new"), "1");
+}
+#endif
 TEST(FileOps, CancelStopsTheBatch) {
     TempDir d;
     for (int i = 0; i < 50; ++i) writeFile(d / (L"c" + std::to_wstring(i)), std::string(100000, 'x'));
@@ -74,7 +131,8 @@ TEST(FileOps, CancelStopsTheBatch) {
     EXPECT_LT(r.succeeded, 50);
 }
 TEST(FileNames, Validation) {
-    for (const char* bad : {"", " ", ".", "a/b", "a:b", "x?", "con", "NUL.txt", "end.", "end "}) EXPECT_FALSE(fileNameProblem(bad).isEmpty()) << bad;
+    for (const char* bad : {"", " ", ".", "..", "a/b"}) EXPECT_FALSE(fileNameProblem(bad).isEmpty()) << bad;
+    if (kWindows) for (const char* bad : {"a:b", "x?", "con", "NUL.txt", "end.", "end "}) EXPECT_FALSE(fileNameProblem(bad).isEmpty()) << bad;
     for (const char* good : {"a", "ملف.txt", ".gitignore", "console.txt", "a b.c.d"}) EXPECT_TRUE(fileNameProblem(good).isEmpty()) << good;
 }
 TEST(FileNames, RenameNeverOverwrites) {
@@ -101,7 +159,8 @@ TEST_F(Bulk, RulesProduceNames) {
     r = {}; r.useRegex = true; r.find = "(\\w+) (\\d)"; r.replace = "\\2-\\1"; r.letters = RenameRule::Case::Lower; r.extension = "jpeg";
     EXPECT_EQ(newNames(planRename(p, r)), (QStringList{"1-img.jpeg", "2-img.jpeg"}));
     r = {}; r.find = "1"; r.replace = "\\1";  // literal mode: backslashes are not references
-    EXPECT_FALSE(planRename(p, r)[0].problem.isEmpty());
+    EXPECT_EQ(planRename(p, r)[0].newName, "IMG \\1.JPG");
+    if (kWindows) EXPECT_FALSE(planRename(p, r)[0].problem.isEmpty());
     QString err; r = {}; r.useRegex = true; r.find = "(";
     EXPECT_TRUE(planRename(p, r, &err).isEmpty());
     EXPECT_FALSE(err.isEmpty());
@@ -125,11 +184,11 @@ TEST_F(Bulk, SwapsChainsAndUndoOnFailure) {
     EXPECT_EQ(applyRename(plan).renamed, 3);
     EXPECT_EQ(read(d / L"4.txt"), "3.txt");
     EXPECT_EQ(read(d / L"2.txt"), "1.txt");
-    // a locked item in the middle: everything goes back
-    const HANDLE h = CreateFileW((d / L"3.txt").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    // a step in the middle fails: everything goes back
     RenameRule back; back.pattern = "{n}"; back.start = 3;
-    const auto out = applyRename(planRename({q(d / L"2.txt"), q(d / L"3.txt"), q(d / L"4.txt")}, back));
-    CloseHandle(h);
+    const auto again = planRename({q(d / L"2.txt"), q(d / L"3.txt"), q(d / L"4.txt")}, back);
+    writeFile(d / L"5.txt", "appeared after the preview");
+    const auto out = applyRename(again);
     EXPECT_FALSE(out.error.isEmpty());
     EXPECT_TRUE(out.rolledBack);
     EXPECT_EQ(read(d / L"2.txt"), "1.txt"); EXPECT_EQ(read(d / L"3.txt"), "2.txt"); EXPECT_EQ(read(d / L"4.txt"), "3.txt");
@@ -143,12 +202,12 @@ TEST(Export, CsvAndText) {
     const QString f = q(d / L"out.csv");
     EXPECT_EQ(exportResults(t.ix, r.refs, r.epoch, f, {}), QString());
     const std::string csv = read(d / L"out.csv");
-    EXPECT_NE(csv.find("\"a \"\"quoted\"\", name.txt\",\"C:\\a \"\"quoted\"\", name.txt\",5,"), std::string::npos) << csv;
+    EXPECT_NE(csv.find("\"a \"\"quoted\"\", name.txt\"," + P("\"C:\\a ") + "\"\"quoted\"\", name.txt\",5,"), std::string::npos) << csv;
     EXPECT_NE(csv.find("\"'=cmd.txt\""), std::string::npos);
     EXPECT_NE(csv.find("ملف.txt"), std::string::npos);
     EXPECT_EQ(std::count(csv.begin(), csv.end(), '\n'), 4);
     EXPECT_EQ(exportResults(t.ix, r.refs, r.epoch, f, {ExportOptions::Format::Txt}), QString());
-    EXPECT_NE(read(d / L"out.csv").find("C:\\ملف.txt\r\n"), std::string::npos);
+    EXPECT_NE(read(d / L"out.csv").find(P("C:\\ملف.txt") + "\r\n"), std::string::npos);
     EXPECT_FALSE(exportResults(t.ix, r.refs, r.epoch + 1, f, {}).isEmpty());
-    EXPECT_FALSE(exportResults(t.ix, r.refs, r.epoch, "C:/no/such/folder/x.csv", {}).isEmpty());
+    EXPECT_FALSE(exportResults(t.ix, r.refs, r.epoch, q(d / L"no" / L"such" / L"x.csv"), {}).isEmpty());
 }

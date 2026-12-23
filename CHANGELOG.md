@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.0-beta.2
+
+- First packages for Linux, macOS and Windows on ARM
+- Optional search by meaning, in many languages, with a language model that runs on your computer (`about:`)
+- Starts faster: the index is loaded while the windows are built
+- The fast NTFS scan reads the file table once instead of twice
+- The installer adds the Start menu entry and the uninstaller for all users
+- Fixed: files could vanish from the results when a drive was unplugged while they were being changed
+- Fixed: folders moved onto exFAT, FAT32 and network drives appeared without their contents
+- Fixed: files in a folder that was just created or renamed could be missing from the results for a moment (drives without a journal, macOS, Linux)
+- Fixed: on exFAT, FAT32 and other drives without a journal, a file moved to another folder could leave a result that does not exist
+- Fixed: Open and Copy could do nothing for a few seconds after the index was reorganised
+- Fixed: bulk rename doubled literal backslashes
+
 ## 0.1.0-beta.1
 
 First public beta, for Windows x64.

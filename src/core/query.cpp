@@ -6,6 +6,7 @@
 #include <ctime>
 #include <optional>
 
+#include "common/path.h"
 #include "common/unicode.h"
 #include "core/regex.h"
 
@@ -23,7 +24,11 @@ QueryPtr node(Type t) {
 
 std::tm localTime(std::time_t t) {
     std::tm r{};
+#ifdef _WIN32
     localtime_s(&r, &t);
+#else
+    localtime_r(&t, &r);
+#endif
     return r;
 }
 std::int64_t dayStart(int year, int month, int day) {  // local midnight; out-of-range values are normalised by mktime
@@ -88,9 +93,15 @@ std::optional<Interval> period(std::string_view s, std::int64_t now) {
 std::optional<double> sizeNumber(std::string_view s, double& unit) {
     std::size_t k = 0;
     while (k < s.size() && ((s[k] >= '0' && s[k] <= '9') || s[k] == '.')) ++k;
-    double v = 0;
-    const auto r = std::from_chars(s.data(), s.data() + k, v);
-    if (k == 0 || r.ec != std::errc{} || r.ptr != s.data() + k) return std::nullopt;
+    // Not from_chars: Apple's library lacks it for floating point. Not strtod: that depends on the user's decimal sign.
+    double v = 0, scale = 0;
+    for (const char c : s.substr(0, k)) {
+        if (c == '.') { if (scale != 0) return std::nullopt; scale = 1; continue; }
+        v = v * 10 + (c - '0');
+        scale *= 10;
+    }
+    if (k == 0 || s.substr(0, k) == ".") return std::nullopt;
+    if (scale > 1) v /= scale;
     const std::string_view u = s.substr(k);
     unit = u.empty() || u == "b"    ? 1
            : u == "k" || u == "kb" ? 1024.0
@@ -286,7 +297,7 @@ private:
 
     static bool knownField(std::string_view f) {
         static constexpr std::string_view k[] = {"name",    "file", "path",     "in", "folder", "under", "ext", "size",   "modified", "dm",   "date",    "created",
-                                                 "dc",      "da",   "accessed", "is", "kind",   "type",  "attrib", "regex", "case",    "content", "startwith", "endwith", "drive"};
+                                                 "dc",      "da",   "accessed", "is", "kind",   "type",  "attrib", "regex", "case",    "content", "about", "startwith", "endwith", "drive"};
         return std::find(std::begin(k), std::end(k), f) != std::end(k);
     }
     static bool hasWildcard(const Token& t) { return !t.quoted && t.text.find_first_of("*?") != std::string::npos; }
@@ -301,7 +312,7 @@ private:
     }
     QueryPtr pathTerm(std::string raw, bool cs) {
         if (raw.empty()) return nullptr;
-        std::replace(raw.begin(), raw.end(), '/', '\\');
+        std::replace_if(raw.begin(), raw.end(), isSeparator, kSep);
         auto n = node(Type::Path);
         n->caseSensitive = cs;
         n->text = cs ? raw : foldText(raw);
@@ -331,7 +342,7 @@ private:
     QueryPtr plain(const Token& t) {
         if (o_.contentMode) return contentTerm(t);
         const bool cs = o_.caseSensitive;
-        const bool separators = t.text.find('\\') != std::string::npos || (!t.quoted && t.text.find('/') != std::string::npos);
+        const bool separators = t.text.find('\\') != std::string::npos || ((!t.quoted || kSep == '/') && t.text.find('/') != std::string::npos);
         if (separators || o_.matchPath) return pathTerm(t.text, cs);
         return hasWildcard(t) ? wildcardTerm(t.text, cs) : nameTerm(t.text, cs);
     }
@@ -351,12 +362,17 @@ private:
         if (f == "endwith") return wildcardTerm("*" + v.text, cs);
         if (f == "path") return pathTerm(v.text, cs);
         if (f == "content") return contentTerm(v);
+        if (f == "about") {
+            auto n = contentTerm(v);
+            n->mask = kAbout;
+            return n;
+        }
         if (f == "in" || f == "folder" || f == "under" || f == "drive") {
             auto n = node(Type::Under);
             n->text = v.text;
-            std::replace(n->text.begin(), n->text.end(), '/', '\\');
-            if (n->text.size() == 1) n->text += ':';
-            while (n->text.size() > 1 && n->text.back() == '\\') n->text.pop_back();
+            std::replace_if(n->text.begin(), n->text.end(), isSeparator, kSep);
+            if (kSep == '\\' && n->text.size() == 1) n->text += ':';
+            while (n->text.size() > 1 && n->text.back() == kSep) n->text.pop_back();
             return n;
         }
         if (f == "ext") return extTerm(v, bad);

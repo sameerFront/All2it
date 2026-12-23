@@ -67,13 +67,11 @@ TEST(IndexStore, FailedSaveKeepsThePreviousSnapshot) {
     IndexStore s(dir / L"x.a2index");
     ASSERT_TRUE(s.save(t.ix));
     const auto size = s.fileSize();
-    // Holding the temporary file open makes the next save fail the way a full or write-protected disk does.
-    const HANDLE h = CreateFileW((dir / L"x.a2index.tmp").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-    ASSERT_NE(h, INVALID_HANDLE_VALUE);
+    // A folder in the place of the temporary file makes the next save fail the way a full or write-protected disk does.
+    writeFile(dir / L"x.a2index.tmp" / L"in the way");
     std::string err;
     EXPECT_FALSE(s.save(t.ix, &err));
     EXPECT_FALSE(err.empty());
-    CloseHandle(h);
     EXPECT_EQ(s.fileSize(), size);
     FileIndex b;
     EXPECT_EQ(s.load(b), IndexStore::LoadResult::Loaded);

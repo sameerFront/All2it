@@ -25,5 +25,6 @@ Type words to find names that contain all of them. Case is ignored, and Arabic l
 | Name | `name:word`, `case:Word`, `startwith:img`, `endwith:_old` |
 | Regular expression | `regex:^img_\d{4}` |
 | Document text | `content:"rental agreement"` (needs content search switched on in Settings) |
+| Meaning | `about:"contract for renting a flat"` (needs content search and the language model) |
 
 Regular expressions run in linear time, so no pattern can hang the search. Look-around and back-references are not supported.

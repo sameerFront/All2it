@@ -1,5 +1,7 @@
 // Command-line front end of the engine: index drives, run queries, watch changes. Uses its own snapshot file.
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -8,6 +10,7 @@
 #include "application/search_service.h"
 #include "common/unicode.h"
 #include "indexing/index_coordinator.h"
+#include "platform/system.h"
 
 using namespace a2;
 
@@ -25,20 +28,17 @@ static void usage() {
               "  Without --root every local drive is indexed. The snapshot is reused on the next run.");
 }
 
-int wmain(int argc, wchar_t** argv) {
-    SetConsoleOutputCP(CP_UTF8);
-    wchar_t tmp[MAX_PATH];
-    GetTempPathW(MAX_PATH, tmp);
-    std::filesystem::path file = std::filesystem::path(tmp) / L"a2cli.a2index";
+static int run(const std::vector<std::string>& args) {
+    std::filesystem::path file = std::filesystem::temp_directory_path() / "a2cli.a2index";
     IndexingConfig cfg;
     SearchRequest req;
     std::size_t max = 20;
     bool watch = false, countOnly = false, mft = false;
-    for (int i = 1; i < argc; ++i) {
-        const std::string a = toUtf8(argv[i]);
-        const auto value = [&] { return i + 1 < argc ? toUtf8(argv[++i]) : std::string(); };
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        const auto value = [&] { return i + 1 < args.size() ? args[++i] : std::string(); };
         if (a == "--help" || a == "-h") { usage(); return 0; }
-        else if (a == "--index") file = toWide(value());
+        else if (a == "--index") file = sys::toPath(value());
         else if (a == "--root") { cfg.extraFolders.push_back(value()); cfg.discoverDrives = false; }
         else if (a == "--mft") mft = true;
         else if (a == "--max") max = std::strtoul(value().c_str(), nullptr, 10);
@@ -72,7 +72,7 @@ int wmain(int argc, wchar_t** argv) {
 
     SearchService search(index, [](auto) {});
     std::uint64_t shown = 0;
-    do {
+    for (;;) {
         if (index.version() != shown) {
             const auto r = search.runNow(req);
             shown = r.result.version;
@@ -81,9 +81,22 @@ int wmain(int argc, wchar_t** argv) {
             if (!countOnly && index.epoch() == r.result.epoch)
                 for (std::size_t i = 0; i < std::min(max, r.result.refs.size()); ++i) std::puts(index.path(r.result.refs[i]).c_str());
             std::fprintf(stderr, "%zu results in %.2f ms\n", r.result.refs.size(), r.result.milliseconds);
+            std::fflush(stdout);  // a pipe or file would otherwise get nothing until much later while watching
         }
-        if (watch) std::this_thread::sleep_for(std::chrono::milliseconds(500));
-    } while (watch);
+        if (!watch) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    }
     coordinator.stop();
     return 0;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+    SetConsoleOutputCP(CP_UTF8);
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i) args.push_back(toUtf8(argv[i]));
+    return run(args);
+}
+#else
+int main(int argc, char** argv) { return run(std::vector<std::string>(argv + 1, argv + argc)); }
+#endif

@@ -1,6 +1,10 @@
 #include "common/unicode.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <QString>
+#endif
 
 #include <vector>
 
@@ -65,7 +69,9 @@ std::wstring toWide(std::string_view in) {
     const char* end = p + in.size();
     while (p < end) {
         const char32_t c = nextCodePoint(p, end);
-        if (c >= 0x10000 && c <= 0x10FFFF) {
+        if constexpr (sizeof(wchar_t) == 4) {
+            out += static_cast<wchar_t>(c > 0x10FFFF ? 0xFFFD : c);
+        } else if (c >= 0x10000 && c <= 0x10FFFF) {
             out += static_cast<wchar_t>(0xD800 + ((c - 0x10000) >> 10));
             out += static_cast<wchar_t>(0xDC00 + ((c - 0x10000) & 0x3FF));
         } else {
@@ -81,10 +87,9 @@ std::string asciiLowered(std::string_view s) {
     return r;
 }
 
-std::string foldText(std::string_view utf8) {
-    if (isAscii(utf8)) return asciiLowered(utf8);
-    std::wstring w = toWide(utf8);
-
+// Canonical composition and locale-independent lower case.
+static void normalizeLower(std::wstring& w) {
+#ifdef _WIN32
     // Fails on lone surrogates; the un-normalised text is then still searchable.
     if (!IsNormalizedString(NormalizationC, w.data(), static_cast<int>(w.size()))) {
         const int need = NormalizeString(NormalizationC, w.data(), static_cast<int>(w.size()), nullptr, 0);
@@ -98,6 +103,16 @@ std::string foldText(std::string_view utf8) {
     const int n = LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, w.data(), static_cast<int>(w.size()), lower.data(),
                                 static_cast<int>(lower.size()), nullptr, nullptr, 0);
     if (n > 0) { lower.resize(static_cast<std::size_t>(n)); w = std::move(lower); }
+#else
+    w = QString::fromStdWString(w).normalized(QString::NormalizationForm_C).toLower().toStdWString();
+#endif
+}
+
+std::string foldText(std::string_view utf8) {
+    if (isAscii(utf8)) return asciiLowered(utf8);
+    std::wstring w = toWide(utf8);
+
+    normalizeLower(w);
 
     std::wstring folded;
     folded.reserve(w.size());
