@@ -4,8 +4,10 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      ref: { type: string, default: "", description: "Tag to build instead of the commit that started the workflow" }
 permissions: { contents: read }
-concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: "${{ !startsWith(github.ref, 'refs/tags/') }}" }
+concurrency: { group: "build-${{ inputs.ref || github.ref }}", cancel-in-progress: "${{ !inputs.ref && !startsWith(github.ref, 'refs/tags/') }}" }
 env:
   QT_VERSION: 6.8.3
   AQT_VERSION: 3.3.0
@@ -23,7 +25,7 @@ jobs:
           - { arch: arm64, os: windows-11-arm, host: windows_arm64, qt: win64_msvc2022_arm64, dir: msvc2022_arm64 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, ref: "${{ inputs.ref }}" }
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: qt
         with: { path: third_party/qt, key: "qt-${{ env.QT_VERSION }}-${{ matrix.qt }}" }
@@ -57,11 +59,12 @@ jobs:
       - name: Package
         shell: bash
         run: |
+          # The install scope is also in package.cmake; given here because the tag v0.1.0-beta.1 does not have it.
           WIX="$(cygpath "$WIX")"; export PATH="$WIX/bin:$PATH"
-          cd build/release && MSYS_NO_PATHCONV=1 cmd.exe /c "..\\..\\scripts\\dev.cmd cpack" || { cat ../../dist/_CPack_Packages/win64/WIX/wix.log; exit 1; }
+          cd build/release && MSYS_NO_PATHCONV=1 cmd.exe /c "..\\..\\scripts\\dev.cmd cpack -D CPACK_WIX_INSTALL_SCOPE=perMachine" || { cat ../../dist/_CPack_Packages/win64/WIX/wix.log; exit 1; }
           cd ../../dist && for z in All2it-*-windows-*.zip; do
             # The portable edition keeps its settings beside the program; portable.txt switches that on.
-            d="${z%.zip}-portable"; unzip -q "$z" && mv "${z%.zip}" "$d"
+            d="${z%.zip}-portable"; 7z x "$z" > /dev/null && mv "${z%.zip}" "$d"
             echo "All2it keeps its settings and index in the data folder beside this file. Delete this file to use your user profile instead." > "$d/portable.txt"
             7z a -tzip -mx=9 "$d.zip" "$d" > /dev/null; rm -r "$z" "$d"; done
           rm -rf _CPack_Packages; ls -l
