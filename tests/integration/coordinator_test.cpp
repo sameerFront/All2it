@@ -43,8 +43,29 @@ protected:
         return s;
     }
     void expectInSync(const App& a) {
-        EXPECT_TRUE(eventually([&] { return paths(a.index) == onDisk(); }));
-        EXPECT_EQ(paths(a.index), onDisk());
+        if (eventually([&] { return paths(a.index) == onDisk(); })) return;
+        const auto have = paths(a.index), want = onDisk();
+        for (const auto& p : have) if (!want.contains(p)) ADD_FAILURE() << "in the index but not on disk: " << p;
+        for (const auto& p : want) if (!have.contains(p)) ADD_FAILURE() << "on disk but not in the index: " << p;
+    }
+    // Random creating, moving, renaming and deleting.
+    void churn(const FileIndex& index) {
+        std::mt19937 rng(17);
+        std::vector<fs::path> dirs{data.path()};
+        std::vector<fs::path> files;
+        for (int i = 0; i < 3000; ++i) {
+            std::error_code ec;
+            const int op = rng() % 10;
+            const auto& d = dirs[rng() % dirs.size()];
+            if (op < 1 && dirs.size() < 60) { auto p = d / (L"d" + std::to_wstring(i)); if (fs::create_directory(p, ec)) dirs.push_back(p); }
+            else if (op < 6 || files.empty()) { auto p = d / (L"f" + std::to_wstring(i)); if (fs::exists(d, ec)) { writeFile(p); files.push_back(p); } }
+            else {
+                const std::size_t k = rng() % files.size();
+                if (op < 8) { auto p = d / (L"r" + std::to_wstring(i)); fs::rename(files[k], p, ec); if (!ec) files[k] = p; }
+                else { fs::remove(files[k], ec); files.erase(files.begin() + static_cast<std::ptrdiff_t>(k)); }
+            }
+            if (i % 500 == 0) names(index, "f1");  // searching at the same time
+        }
     }
     TempDir data, store;
     std::string root = data.utf8();
@@ -234,22 +255,7 @@ TEST_F(CoordinatorTest, RootDisappearsAndReturns) {
 #endif
 TEST_F(CoordinatorTest, ChurnStressStaysInSync) {
     auto app = launch();
-    std::mt19937 rng(17);
-    std::vector<fs::path> dirs{data.path()};
-    std::vector<fs::path> files;
-    for (int i = 0; i < 3000; ++i) {
-        std::error_code ec;
-        const int op = rng() % 10;
-        const auto& d = dirs[rng() % dirs.size()];
-        if (op < 1 && dirs.size() < 60) { auto p = d / (L"d" + std::to_wstring(i)); if (fs::create_directory(p, ec)) dirs.push_back(p); }
-        else if (op < 6 || files.empty()) { auto p = d / (L"f" + std::to_wstring(i)); if (fs::exists(d, ec)) { writeFile(p); files.push_back(p); } }
-        else {
-            const std::size_t k = rng() % files.size();
-            if (op < 8) { auto p = d / (L"r" + std::to_wstring(i)); fs::rename(files[k], p, ec); if (!ec) files[k] = p; }
-            else { fs::remove(files[k], ec); files.erase(files.begin() + static_cast<std::ptrdiff_t>(k)); }
-        }
-        if (i % 500 == 0) names(app->index, "f1");  // searching at the same time
-    }
+    churn(app->index);
     expectInSync(*app);
 }
 TEST_F(CoordinatorTest, RepeatedStartAndStop) {
@@ -267,6 +273,58 @@ TEST_F(CoordinatorTest, RepeatedStartAndStop) {
 }
 
 #ifdef _WIN32
+// A file that moves to another folder while it is looked up must not be reported with its new name in the old folder.
+TEST_F(CoordinatorTest, LookupIgnoresAMoveInBetween) {
+    writeFile(data / L"a" / L"p");
+    fs::create_directory(data / L"b");
+    std::atomic<bool> done{false};
+    std::thread mover([&] {
+        std::error_code ec;
+        while (!done) { fs::rename(data / L"a" / L"p", data / L"b" / L"q", ec); fs::rename(data / L"b" / L"q", data / L"a" / L"p", ec); }
+    });
+    int found = 0, wrong = 0;
+    const std::string path = utf8(data / L"a" / L"p");
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2); std::chrono::steady_clock::now() < until;) {
+        const auto r = sys::resolvePath(path);
+        if (r.status != sys::ResolvedFile::Status::Found) continue;
+        ++found;
+        wrong += r.name != "p";
+    }
+    done = true;
+    mover.join();
+    EXPECT_GT(found, 0);
+    EXPECT_EQ(wrong, 0) << "of " << found;
+}
+TEST_F(CoordinatorTest, LookupGivesTheLongName) {
+    writeFile(data / L"a long file name.txt");
+    wchar_t s[MAX_PATH * 2];
+    if (!GetShortPathNameW((data / L"a long file name.txt").c_str(), s, MAX_PATH * 2) || std::wstring_view(s).find(L'~') == std::wstring_view::npos) GTEST_SKIP() << "no short names on this drive";
+    EXPECT_EQ(sys::resolvePath(utf8(fs::path(s))).name, "a long file name.txt");
+}
+// The same without a journal, plus files that move to another folder while the report about their former place is being handled.
+TEST_F(CoordinatorTest, NetworkPathChurnStaysInSync) {
+    const std::string unc = "\\\\localhost\\" + root.substr(0, 1) + "$" + root.substr(2);
+    if (GetFileAttributesW(toWide(unc).c_str()) == INVALID_FILE_ATTRIBUTES) GTEST_SKIP() << "administrative share not reachable";
+    for (int i = 0; i < 8; ++i) writeFile(data / L"a" / (L"p" + std::to_wstring(i)));
+    fs::create_directory(data / L"b");
+    IndexingConfig cfg;
+    cfg.extraFolders = {unc};
+    auto app = launch(cfg);
+    churn(app->index);
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3); std::chrono::steady_clock::now() < until;)
+        for (const bool there : {true, false})
+            for (int i = 0; i < 8; ++i) {
+                const auto n = std::to_wstring(i);
+                const fs::path a = data / L"a" / (L"p" + n), b = data / L"b" / (L"q" + n);
+                std::error_code ec;
+                fs::rename(there ? a : b, there ? b : a, ec);
+            }
+    std::set<std::string> have, want;
+    for (const auto& p : onDisk()) want.insert(unc + p.substr(root.size()));
+    if (eventually([&] { return (have = paths(app->index)) == want; })) return;
+    for (const auto& p : have) if (!want.contains(p)) ADD_FAILURE() << "in the index but not on disk: " << p.substr(unc.size());
+    for (const auto& p : want) if (!have.contains(p)) ADD_FAILURE() << "on disk but not in the index: " << p.substr(unc.size());
+}
 // The directory-watching path used for FAT, exFAT, ReFS and network folders, reached through this PC's loopback share if it exists.
 TEST_F(CoordinatorTest, NetworkPathFallsBackToWatching) {
     const std::string unc = "\\\\localhost\\" + root.substr(0, 1) + "$" + root.substr(2);

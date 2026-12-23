@@ -63,7 +63,20 @@ bool replaceFile(const std::filesystem::path& from, const std::filesystem::path&
     return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 }
 
-ResolvedFile resolvePath(const std::string& path) { return a2::resolvePath(toWide(path)); }
+ResolvedFile resolvePath(const std::string& path) {
+    const std::wstring wide = toWide(path);
+    ResolvedFile r = a2::resolvePath(wide);
+    const std::string asked = path.substr(path.find_last_of('\\') + 1);
+    if (r.status != ResolvedFile::Status::Found || asked.empty() || (foldText(r.name) == foldText(asked) && asked.find('~') == std::string::npos)) return r;
+    // Either a short name (PROGRA~1) was asked for, or the file moved elsewhere after it was opened and this is its name there.
+    // Only the folder knows what is stored under the name asked for.
+    WIN32_FIND_DATAW fd;
+    const HANDLE h = FindFirstFileW(win::extendedPath(wide).c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return {};  // gone from here
+    FindClose(h);
+    r.name = toUtf8(std::wstring_view(fd.cFileName));
+    return r;
+}
 bool exists(const std::string& path) { return GetFileAttributesW(toPath(path).c_str()) != INVALID_FILE_ATTRIBUTES; }
 
 }  // namespace a2::sys
