@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include "common/path.h"
 #include "common/types.h"
 #include "indexing/exclusions.h"
 #include "test_util.h"
@@ -24,4 +25,17 @@ TEST(Exclusions, FoldersExtensionsPatternsAttributes) {
     EXPECT_TRUE(r.excludes(P("C:\\a"), "x.txt", attr::Hidden));
     EXPECT_FALSE(r.excludes(P("C:\\a"), "x.txt", 0));
     EXPECT_TRUE(ExclusionRules().empty());
+}
+TEST(Paths, FoldersAreCleanedUp) {
+#ifdef _WIN32
+    EXPECT_EQ(cleanFolder("C:/Data//Work/"), "C:\\Data\\Work");
+    EXPECT_EQ(cleanFolder("C:/"), "C:");
+    EXPECT_EQ(cleanFolder("//server/share/"), "\\\\server\\share");
+    EXPECT_EQ(cleanFolder("\\\\?\\C:\\x\\"), "\\\\?\\C:\\x");
+#else
+    EXPECT_EQ(cleanFolder("/data//work/"), "/data/work");
+    EXPECT_EQ(cleanFolder("//"), "/");
+    EXPECT_EQ(cleanFolder("/a\\b"), "/a\\b") << "a backslash can be part of a name";
+#endif
+    EXPECT_EQ(cleanFolder(""), "");
 }

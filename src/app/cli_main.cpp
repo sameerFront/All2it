@@ -11,6 +11,7 @@
 #include "common/unicode.h"
 #include "indexing/index_coordinator.h"
 #include "platform/system.h"
+#include "platform/volumes.h"
 
 using namespace a2;
 
@@ -53,6 +54,8 @@ static int run(const std::vector<std::string>& args) {
             req.text += a.find(' ') != std::string::npos && a.find('"') == std::string::npos && a.find(':') == std::string::npos ? '"' + a + '"' : a;
         }
     }
+    for (const auto& f : cfg.extraFolders)
+        if (!sys::describeRoot(f)) { std::fprintf(stderr, "cannot open the folder %s\n", f.c_str()); return 1; }
     FileIndex index;
     IndexCoordinator coordinator(index, file, cfg);
     const auto t0 = std::chrono::steady_clock::now();

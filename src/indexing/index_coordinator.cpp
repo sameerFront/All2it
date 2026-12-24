@@ -209,14 +209,15 @@ void IndexCoordinator::refreshVolumes() {
     const auto configured = [&](const std::string& key, const std::string& root, bool removable) {
         if (std::find(cfg.disabledVolumes.begin(), cfg.disabledVolumes.end(), key) != cfg.disabledVolumes.end()) return false;
         const std::string name = foldText(root);
-        if (std::any_of(cfg.extraFolders.begin(), cfg.extraFolders.end(), [&](std::string f) { while (f.size() > 1 && isSeparator(f.back())) f.pop_back(); return foldText(f) == name; })) return true;
+        if (std::any_of(cfg.extraFolders.begin(), cfg.extraFolders.end(), [&](const std::string& f) { return foldText(cleanFolder(f)) == name; })) return true;
         return sys::isVolumeRoot(key, root) && cfg.discoverDrives && (removable ? cfg.indexRemovableDrives : cfg.indexFixedDrives);
     };
     if (cfg.discoverDrives)
         for (auto& v : sys::enumerateVolumes())
             if (!v.network && (v.removable ? cfg.indexRemovableDrives : cfg.indexFixedDrives) && enabled(v)) want.push_back(std::move(v));
     for (const auto& f : cfg.extraFolders)
-        if (auto v = sys::describeRoot(f); v && enabled(*v)) want.push_back(std::move(*v));
+        if (auto v = sys::describeRoot(f); v && enabled(*v) && std::none_of(want.begin(), want.end(), [&](const sys::Volume& w) { return w.key == v->key && foldText(w.root) == foldText(v->root); }))
+            want.push_back(std::move(*v));  // the same folder may be listed twice
 
     std::vector<std::unique_ptr<Worker>> retired;
     {

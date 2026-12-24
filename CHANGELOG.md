@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: an additional folder written with / instead of \ was skipped without a message (Windows)
+- a2cli says when it cannot open a folder
+
 ## 0.1.0-beta.3
 
 - Fixed: pressing Down after a search outlined the first result without selecting it, so Copy and the preview did nothing

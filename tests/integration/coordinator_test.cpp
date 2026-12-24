@@ -211,6 +211,28 @@ TEST_F(CoordinatorTest, SeveralRootsStayApartAndCanBeSwitchedOff) {
     EXPECT_TRUE(eventually([&] { return nameSet(app->index, "is:file") == Set{"one"}; }));
 }
 #ifdef _WIN32
+// People write folders with either slash, doubled or at the end, and may list one twice.
+TEST_F(CoordinatorTest, FolderWrittenDifferentlyIsTheSameFolder) {
+    writeFile(data / L"sub" / L"one.txt");
+    std::string odd = root;
+    std::replace(odd.begin(), odd.end(), '\\', '/');
+    odd.insert(odd.rfind('/'), "/");
+    odd += '/';
+    IndexingConfig cfg;
+    cfg.extraFolders = {odd, root};
+    {
+        auto app = launch(cfg);
+        EXPECT_EQ(app->c->status().volumes.size(), 1u);
+        expectInSync(*app);
+        writeFile(data / L"sub" / L"two.txt");
+        expectInSync(*app);
+        app->c->stop();
+    }
+    cfg.extraFolders = {odd};
+    auto app = launch(cfg);
+    EXPECT_EQ(app->c->status().volumes.size(), 1u);
+    expectInSync(*app);
+}
 TEST_F(CoordinatorTest, DriveDisconnectAndReconnect) {
     // A substituted drive letter behaves like a volume that can be removed and come back without administrator rights.
     writeFile(data / L"usb file.txt");

@@ -10,11 +10,7 @@
 namespace a2 {
 
 ExclusionRules::ExclusionRules(const Config& c) : hidden_(c.skipHidden), system_(c.skipSystem) {
-    for (std::string f : c.folders) {
-        if constexpr (kSep == '\\') std::replace(f.begin(), f.end(), '/', kSep);
-        while (f.size() > 1 && f.back() == kSep) f.pop_back();
-        if (!f.empty()) folders_.insert(foldText(f));
-    }
+    for (const auto& f : c.folders) if (!f.empty()) folders_.insert(foldText(cleanFolder(f)));
     for (const auto& e : c.extensions) {
         const std::string x = foldText(e.starts_with('.') ? e.substr(1) : e);
         if (!x.empty()) extensions_.insert(x);

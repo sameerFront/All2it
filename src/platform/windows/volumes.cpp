@@ -1,5 +1,6 @@
 #include "platform/volumes.h"
 
+#include "common/path.h"
 #include "common/unicode.h"
 #include "platform/windows/win_util.h"
 
@@ -12,8 +13,7 @@ bool isVolumeRoot(const std::string&, const std::string& root) { return root.siz
 
 std::optional<Volume> describeRoot(const std::string& given) {
     Volume v;
-    v.root = given;
-    while (v.root.size() > 1 && (v.root.back() == '\\' || v.root.back() == '/')) v.root.pop_back();
+    v.root = cleanFolder(given);
     const bool isDrive = v.root.size() == 2 && v.root[1] == ':';
     const std::wstring ext = extendedPath(toWide(v.root));
 
