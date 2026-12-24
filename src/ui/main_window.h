@@ -53,6 +53,7 @@ Q_SIGNALS:
 protected:
     void closeEvent(QCloseEvent* e) override;
     void showEvent(QShowEvent* e) override;
+    void keyPressEvent(QKeyEvent* e) override;
 
 private:
     // layout and search (main_window.cpp)

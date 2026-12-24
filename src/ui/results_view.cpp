@@ -264,6 +264,13 @@ void ResultsView::mouseDoubleClickEvent(QMouseEvent* e) {
     if (e->button() == Qt::LeftButton && indexAt(e->position().toPoint()).isValid()) Q_EMIT openRequested();
 }
 
+// Qt makes the first row current when the list gets the focus, but does not select it, so commands would do nothing.
+void ResultsView::focusInEvent(QFocusEvent* e) {
+    const bool had = currentIndex().isValid();
+    QTableView::focusInEvent(e);
+    if (!had && currentIndex().isValid() && e->reason() != Qt::MouseFocusReason && !selectionModel()->hasSelection()) selectRow(currentRow());
+}
+
 void ResultsView::keyPressEvent(QKeyEvent* e) {
     const bool ctrl = e->modifiers() & Qt::ControlModifier;
     if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: pressing Down after a search outlined the first result without selecting it, so Copy and the preview did nothing
+- Fixed: Ctrl+comma and other shortcuts with punctuation did not work with an Arabic keyboard layout (Windows)
+- Fixed: an unneeded horizontal scroll bar appeared when files changed while results were shown
+
 ## 0.1.0-beta.2
 
 - First packages for Linux, macOS and Windows on ARM

@@ -227,7 +227,7 @@ void ResultsModel::remember(const QList<int>& rows) {
 
 // Same query, but the index was compacted in between: entry numbers differ, so rows are matched by file id and name.
 void ResultsModel::renumber(ResponsePtr r) {
-    Q_EMIT layoutAboutToBeChanged();
+    Q_EMIT layoutAboutToBeChanged({}, VerticalSortHint);  // only rows move; without the hint the header rebuilds its columns and shows hidden ones
     const QModelIndexList before = persistentIndexList();
     const auto old = response_;
     response_ = std::move(r);
@@ -259,7 +259,7 @@ void ResultsModel::renumber(ResponsePtr r) {
         after << (n < 0 ? QModelIndex() : index(n, i.column()));
     }
     changePersistentIndexList(before, after);
-    Q_EMIT layoutChanged();
+    Q_EMIT layoutChanged({}, VerticalSortHint);
 }
 
 void ResultsModel::refresh(ResponsePtr r) {
@@ -271,7 +271,7 @@ void ResultsModel::refresh(ResponsePtr r) {
         if (rowCount()) Q_EMIT dataChanged(index(0, 0), index(rowCount() - 1, ColumnCount - 1));
         return;
     }
-    Q_EMIT layoutAboutToBeChanged();
+    Q_EMIT layoutAboutToBeChanged({}, VerticalSortHint);  // only rows move; without the hint the header rebuilds its columns and shows hidden ones
     const QModelIndexList before = persistentIndexList();
     std::unordered_map<EntryRef, int> rows;
     for (const auto& i : before) rows.emplace(response_->result.refs[static_cast<std::size_t>(i.row())], -1);
@@ -287,7 +287,7 @@ void ResultsModel::refresh(ResponsePtr r) {
         after << (n < 0 ? QModelIndex() : index(n, i.column()));
     }
     changePersistentIndexList(before, after);
-    Q_EMIT layoutChanged();
+    Q_EMIT layoutChanged({}, VerticalSortHint);
 }
 
 }  // namespace a2::ui

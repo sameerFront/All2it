@@ -1,5 +1,6 @@
 #include "ui/main_window.h"
 
+#include <QKeyEvent>
 #include <QSystemTrayIcon>
 #include <QAction>
 #include <QCloseEvent>
@@ -54,7 +55,7 @@ MainWindow::MainWindow(AppContext& ctx, QWidget* parent) : QMainWindow(parent), 
         if (view_->results().rowCount() == 0) return;
         remember();
         view_->setFocus();
-        if (view_->currentRow() < 0) { view_->setCurrentIndex(view_->results().index(0, 0)); view_->selectRow(0); }
+        if (!view_->selectionModel()->hasSelection()) view_->selectRow(qMax(0, view_->currentRow()));
     });
     connect(search_, &SearchField::activated, this, [this](Qt::KeyboardModifiers m) {
         if (debounce_.isActive()) { debounce_.stop(); searchNow(false); return; }
@@ -517,6 +518,20 @@ void MainWindow::updateSelection() {
 
 // ---------------------------------------------------------------- window
 
+// Shortcuts with a punctuation key, such as Ctrl+comma, on a keyboard layout that has a letter there. Qt itself does this only
+// for letters. Keys that a shortcut or the focused field has used do not arrive here.
+void MainWindow::keyPressEvent(QKeyEvent* e) {
+#ifdef Q_OS_WIN
+    static const QHash<quint32, Qt::Key> keys{{0xBA, Qt::Key_Semicolon}, {0xBB, Qt::Key_Equal}, {0xBC, Qt::Key_Comma}, {0xBD, Qt::Key_Minus}, {0xBE, Qt::Key_Period}, {0xBF, Qt::Key_Slash},
+                                              {0xC0, Qt::Key_QuoteLeft}, {0xDB, Qt::Key_BracketLeft}, {0xDC, Qt::Key_Backslash}, {0xDD, Qt::Key_BracketRight}, {0xDE, Qt::Key_Apostrophe}};
+    if (const auto it = keys.constFind(e->nativeVirtualKey()); it != keys.cend() && e->key() >= 0x80 && e->key() < Qt::Key_Escape && e->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) {
+        const QKeySequence wanted(QKeyCombination(e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier), *it));
+        for (QAction* a : std::as_const(actions_))
+            if (a->shortcut() == wanted && a->isEnabled() && (a->shortcutContext() == Qt::WindowShortcut || view_->hasFocus())) { a->trigger(); return; }
+    }
+#endif
+    QMainWindow::keyPressEvent(e);
+}
 void MainWindow::showEvent(QShowEvent* e) {
     QMainWindow::showEvent(e);
     Theme::instance().decorate(this);

@@ -49,6 +49,7 @@ Q_SIGNALS:
     void typed(const QString& text);
 
 protected:
+    void focusInEvent(QFocusEvent* e) override;
     void keyPressEvent(QKeyEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
     void leaveEvent(QEvent* e) override;

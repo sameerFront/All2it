@@ -144,6 +144,77 @@ private Q_SLOTS:
         QTest::keyClicks(&w_->view(), "x");  // typing continues the query
         QCOMPARE(e.text(), QString("holidayx"));
     }
+    // A real window makes the first row current as soon as the list gets the focus, which is not the same as selecting it.
+    void enteringTheListSelects() {
+        auto& e = w_->field().edit();
+        auto& v = w_->view();
+        QVERIFY(search("morning"));
+        e.setFocus();
+        QVERIFY(v.selectedRows().isEmpty());
+        QFocusEvent in(QEvent::FocusIn, Qt::OtherFocusReason);
+        QApplication::sendEvent(&v, &in);
+        QCOMPARE(v.selectedRows(), QList<int>{0});
+        QVERIFY(search("holiday"));
+        v.setCurrentIndex(v.results().index(1, 0));
+        v.clearSelection();
+        v.selectionModel()->setCurrentIndex(v.results().index(1, 0), QItemSelectionModel::NoUpdate);
+        QTest::keyClick(&e, Qt::Key_Down);
+        QCOMPARE(v.selectedRows(), QList<int>{1});
+    }
+    // On an Arabic keyboard the comma key types a letter, so Ctrl+comma has to be recognised by the key itself.
+    void shortcutsWorkOnOtherKeyboardLayouts() {
+#ifdef _WIN32
+        auto* a = w_->action("sidebar");
+        auto* settings = w_->action("settings");
+        const auto old = a->shortcut(), comma = settings->shortcut();
+        settings->setShortcut({});
+        a->setShortcut(comma);
+        QSignalSpy spy(a, &QAction::triggered);
+        for (QWidget* to : {static_cast<QWidget*>(&w_->field().edit()), static_cast<QWidget*>(&w_->view())}) {
+            QKeyEvent press(QEvent::KeyPress, 0x648, Qt::ControlModifier, 0x33, 0xBC, 0, QString());
+            QApplication::sendEvent(to, &press);
+        }
+        QCOMPARE(spy.size(), 2);
+        QKeyEvent plain(QEvent::KeyPress, 0x648, Qt::NoModifier, 0x33, 0xBC, 0, QString(QChar(0x648)));
+        QApplication::sendEvent(&w_->field().edit(), &plain);
+        QCOMPARE(spy.size(), 2);
+        QCOMPARE(w_->field().edit().text(), QString(QChar(0x648)));
+        a->setShortcut(old);
+        settings->setShortcut(comma);
+#else
+        QSKIP("the desktop translates the keys here");
+#endif
+    }
+    // At the first start (no saved columns) and at a later one.
+    void newWindowShowsNoEmptyColumn() {
+        const auto saved = ctx_->settings.headerState;
+        for (const auto& state : {QByteArray(), w_->view().headerState()}) {
+            ctx_->settings.headerState = state;
+            MainWindow w(*ctx_);
+            w.setAttribute(Qt::WA_DontShowOnScreen);
+            w.resize(1242, 812);
+            w.show();
+            w.setQuery("budget");
+            QTRY_COMPARE(w.view().results().rowCount(), 2);
+            QTest::qWait(300);
+            auto& v = w.view();
+            const auto d = QString("columns %1, view %2, scroll %3").arg(v.horizontalHeader()->length()).arg(v.viewport()->width()).arg(v.horizontalScrollBar()->maximum());
+            qInfo().noquote() << (state.isEmpty() ? "first start:" : "later start:") << d;
+            QVERIFY2(v.isColumnHidden(ResultsModel::Match), qPrintable(d));
+            QVERIFY2(v.horizontalHeader()->length() <= v.viewport()->width() && v.horizontalScrollBar()->maximum() == 0, qPrintable(d));
+            // The list follows a change on the disk.
+            writeFile(*files_ / L"Projects\\Budget new.txt");
+            QTRY_COMPARE_WITH_TIMEOUT(w.view().results().rowCount(), 3, 12000);
+            QTest::qWait(300);
+            const auto after = QString("after a change: columns %1, view %2, scroll %3, shown %4").arg(v.horizontalHeader()->length()).arg(v.viewport()->width()).arg(v.horizontalScrollBar()->maximum()).arg(v.horizontalScrollBar()->isVisible());
+            qInfo().noquote() << after;
+            std::filesystem::remove(*files_ / L"Projects\\Budget new.txt");
+            QTRY_COMPARE_WITH_TIMEOUT(w.view().results().rowCount(), 2, 12000);
+            QVERIFY2(v.horizontalHeader()->length() <= v.viewport()->width() && v.horizontalScrollBar()->maximum() == 0, qPrintable(after));
+            w.prepareToQuit();
+        }
+        ctx_->settings.headerState = saved;
+    }
     void filtersCombineWithTextAndRegex() {
         FilterState f;
         f.extensions = "xlsx";
