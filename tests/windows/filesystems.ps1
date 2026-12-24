@@ -45,3 +45,4 @@ try {
 }
 if ($failed) { exit 1 }
 'file system tests passed'
+exit 0  # otherwise the step ends with the code of the last diskpart, which may fail while cleaning up
