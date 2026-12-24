@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.3
 
 - Fixed: pressing Down after a search outlined the first result without selecting it, so Copy and the preview did nothing
 - Fixed: Ctrl+comma and other shortcuts with punctuation did not work with an Arabic keyboard layout (Windows)

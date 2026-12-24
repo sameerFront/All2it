@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 3.25)
 project(All2it VERSION 0.1.0 LANGUAGES C CXX)
-set(A2_VERSION_TEXT "${PROJECT_VERSION}-beta.2")  # what users see; tags are v${A2_VERSION_TEXT}
+set(A2_VERSION_TEXT "${PROJECT_VERSION}-beta.3")  # what users see; tags are v${A2_VERSION_TEXT}
+# Fourth number of the Windows file version. It has to grow with every release, or an installer may keep the files of the one before.
+if(A2_VERSION_TEXT MATCHES "-beta\\.([0-9]+)$")
+  set(A2_VERSION_BUILD "${CMAKE_MATCH_1}")
+else()
+  set(A2_VERSION_BUILD 1000)
+endif()
 
 option(A2_BUILD_UI "Build the Qt desktop application and content subsystem" ON)
 option(A2_BUILD_TESTS "Build tests and benchmarks" ON)
@@ -136,6 +142,11 @@ if(A2_BUILD_UI)
     target_link_libraries(a2_ui PRIVATE gdi32)
     configure_file(src/app/version.rc.in "${CMAKE_BINARY_DIR}/version.rc" @ONLY)
     target_sources(All2it PRIVATE src/app/app.manifest "${CMAKE_BINARY_DIR}/version.rc")
+    foreach(program All2itWorker All2itHelper All2itEmbed a2cli)
+      if(TARGET ${program})
+        target_sources(${program} PRIVATE "${CMAKE_BINARY_DIR}/version.rc")
+      endif()
+    endforeach()
     target_link_options(All2it PRIVATE /MANIFESTUAC:NO)
     set_target_properties(All2it All2itWorker PROPERTIES WIN32_EXECUTABLE ON)
     add_dependencies(All2it All2itHelper)
