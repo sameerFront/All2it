@@ -1,6 +1,6 @@
 # Release history on GitHub
 
-## v0.1.0-beta.2 (pre-release, 2026-12-24)
+## v0.1.0-beta.2 (release, 2026-12-24)
 
 - Release: https://github.com/sameerFront/All2it/releases/tag/v0.1.0-beta.2
 - Source: tag `v0.1.0-beta.2`, commit `b89b96ee25b3df394be2aac64e4feadf4ebce06f`
