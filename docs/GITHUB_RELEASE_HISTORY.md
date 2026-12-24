@@ -1,5 +1,28 @@
 # Release history on GitHub
 
+## v0.1.0-beta.3 (2026-12-24)
+
+- Release: https://github.com/sameerFront/All2it/releases/tag/v0.1.0-beta.3
+- Source: tag `v0.1.0-beta.3`, commit `8f0e02b21577b102674fade4fd1c6dcf7e5d2922`
+- Built by: https://github.com/sameerFront/All2it/actions/runs/51487147593
+- Not code-signed
+
+| File | SHA-256 |
+|---|---|
+| `All2it-v0.1.0-beta.3-linux-aarch64.AppImage` | `f1ca1294fc47a32aff681db46d4121f3635e79ee5820267b22e3f25d66bb72a7` |
+| `All2it-v0.1.0-beta.3-linux-aarch64.deb` | `2985b2e7bf48a82083694bd64cdab602a3072ee4afcfda1b6d5367080e1ee7b0` |
+| `All2it-v0.1.0-beta.3-linux-aarch64.rpm` | `c0e3f0a0930c50d2013dc564c0163d41f96986c56bb741e7e3d4cd8f5465257a` |
+| `All2it-v0.1.0-beta.3-linux-x86_64.AppImage` | `2a9c96127cf394eef7c7a9728cfd7f7e5effe0c015cdf670b3b07e73b53a65f2` |
+| `All2it-v0.1.0-beta.3-linux-x86_64.deb` | `cdde56507e1227cef4baf39a2a67a018cbecc97f80f7edbabbc79b15bfec9bb6` |
+| `All2it-v0.1.0-beta.3-linux-x86_64.rpm` | `ada2042346c75c5f113410011465224422e430b0bd907b0234bdf654db09803e` |
+| `All2it-v0.1.0-beta.3-macos-universal.dmg` | `890a276bf0de53b05eacce09706d309fada40b05232bc035c5a5f6d9d7e8961e` |
+| `All2it-v0.1.0-beta.3-windows-arm64-portable.zip` | `3a3b74d076e9ef3a408a69e1f2b076f7013e1594b12e9e4851d6bebf8e926aa6` |
+| `All2it-v0.1.0-beta.3-windows-arm64.msi` | `fa0ab127d6e7dcfba810cd3db7e7967a0cfee10334828e6346e4416b2a6508f1` |
+| `All2it-v0.1.0-beta.3-windows-x64-portable.zip` | `42a230d32f97ecf3f14ca2520455aac21ee45ae358cb067d4f5b9afd5c2deeff` |
+| `All2it-v0.1.0-beta.3-windows-x64.msi` | `67d1836eeeba9c96dc1ca6a1bd7a4e2bbe7bdf6f18994554fc43e591eda41d00` |
+
+In that run the job with the address sanitizer and clang-tidy was cancelled: installing its build tools hung until the time limit. The same job passed for the same commit in https://github.com/sameerFront/All2it/actions/runs/51487140701.
+
 ## v0.1.0-beta.2 (release, 2026-12-24)
 
 - Release: https://github.com/sameerFront/All2it/releases/tag/v0.1.0-beta.2
